@@ -26,7 +26,8 @@ def check_package_sources():
         "python/polyfempy/generated_api/class_tree_manifest.json",
         "python/polyfempy/generated_api/generated_api_manifest.json",
         "python/polyfempy/_model_builder.py",
-        "python/polyfempy/_selection_refs.py",
+        "python/polyfempy/generated_api/relationship_store.py",
+        "python/polyfempy/generated_api/handle_methods.py",
     ]
     missing = [name for name in required if not (ROOT / name).is_file()]
     if missing:

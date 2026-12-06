@@ -225,23 +225,17 @@ def _builder_safe_boundary_conditions(
     selection_ids: set[int],
     obstacle_surface_ids: set[int],
 ) -> bool:
+    from tools.generate_classic_contact_examples import BOUNDARY_METHODS
+
     if boundary_conditions is None:
         return True
     if not isinstance(boundary_conditions, dict):
         return False
 
-    bindable = {
-        "dirichlet_boundary",
-        "neumann_boundary",
-        "normal_aligned_neumann_boundary",
-        "pressure_boundary",
-        "pressure_cavity",
-        "obstacle_displacements",
-    }
-    if any(key not in {"rhs", *bindable} for key in boundary_conditions):
+    if any(key not in {"rhs", *BOUNDARY_METHODS} for key in boundary_conditions):
         return False
 
-    for section in bindable:
+    for section, (_, id_field) in BOUNDARY_METHODS.items():
         for item in _optional_items(boundary_conditions.get(section)):
             if not isinstance(item, dict):
                 return False
@@ -250,7 +244,7 @@ def _builder_safe_boundary_conditions(
                 if section == "obstacle_displacements"
                 else selection_ids
             )
-            if item.get("id") not in expected_ids:
+            if item.get(id_field) not in expected_ids:
                 return False
     return True
 
@@ -341,10 +335,60 @@ def test_builder_safe_classic_examples_use_model_builder():
         if source_path not in builder_safe_sources:
             continue
         text = example_path.read_text(encoding="utf-8")
-        if "model = polyfem.model()" not in text or "polyfem_config = model.config(" not in text:
+        if "model = polyfem.model(" not in text or "polyfem_config = model.config(" not in text:
             offenders.append(example_path.relative_to(ROOT).as_posix())
 
     assert offenders == []
+
+
+@pytest.mark.parametrize(("labels", "use_automatic_ids"), [([1, 2], True), ([2, 7], False)])
+def test_generated_example_retains_source_volume_labels(labels, use_automatic_ids):
+    from tools.generate_classic_contact_examples import render_builder_config
+
+    geometry = [
+        {"type": "mesh", "mesh": f"part-{i}.msh", "volume_selection": label}
+        for i, label in enumerate(labels)
+    ]
+    code = render_builder_config({"geometry": geometry, "boundary_conditions": {"rhs": [0, -1]}})
+    assert code is not None
+    assert ("volume_selection=" not in code) == use_automatic_ids
+    assert ("polyfem.model(keep_volume_selections=True)" in code) == use_automatic_ids
+    assert ".keep_volume_selection()" not in code
+    namespace: dict[str, Any] = {"polyfem": polyfem}
+    exec(code, namespace)
+    exported = namespace["polyfem_config"].as_dict()
+    assert exported["geometry"] == geometry
+    assert exported["boundary_conditions"]["rhs"] == [0, -1]
+
+
+def test_example_renderer_picks_up_a_new_boundary_relationship(monkeypatch):
+    from tools import generate_classic_contact_examples as script
+
+    manifest = script.read_builder_manifest(polyfem)
+    for scope in ("surface", "point"):
+        manifest["relationships"].append({
+            "namespace": scope, "producer": f"geometry[*].{scope}_selection",
+            "consumer": "boundary_conditions.nodal_neumann_boundary[*].id", "builder_api": f"{scope}.nodal_load",
+        })
+    monkeypatch.setattr(script, "BOUNDARY_METHODS", script.boundary_methods_from_manifest(manifest))
+    model = polyfem.model(relationships=manifest["relationships"])
+    monkeypatch.setattr(polyfem, "model", lambda: model)
+    code = script.render_builder_config({
+        "geometry": [{"type": "mesh", "mesh": "beam.msh",
+                      "surface_selection": [{"id": 7, "axis": "-x", "position": 0}],
+                      "point_selection": [{"id": 8, "axis": "x", "position": 1}]}],
+        "boundary_conditions": {"nodal_neumann_boundary": [{"id": 7, "value": [1, 0]}, {"id": 8, "value": [2, 0]}]},
+    })
+    assert code is not None
+    assert "body_1_surface_1.nodal_load(" in code and "body_1_point_1.nodal_load(" in code
+    namespace: dict[str, Any] = {"polyfem": polyfem}
+    exec(code, namespace)
+    cfg = namespace["polyfem_config"].as_dict()
+    mesh = cfg["geometry"][0]
+    assert cfg["boundary_conditions"]["nodal_neumann_boundary"] == [
+        {"id": mesh["surface_selection"][0]["id"], "value": [1, 0]},
+        {"id": mesh["point_selection"][0]["id"], "value": [2, 0]},
+    ]
 
 
 def test_obstacle_mesh_classic_example_uses_model_builder():
@@ -525,12 +569,12 @@ def test_top_level_config_with_model_delegates_to_model_builder():
     assert top_level_canonical.backend_settings == builder_canonical.backend_settings
 
 
-def test_top_level_body_mesh_and_model_rhs_match_legacy_builder_payload():
-    legacy_model = polyfem.model()
-    legacy_body = legacy_model.mesh(mesh="beam.msh")
-    legacy_body.material(polyfem.neo_hookean(E=100000.0, nu=0.3))
-    legacy_body.surface_all(id=1).dirichlet(value=[0.0, 0.0, 0.0])
-    legacy_config = polyfem.config(model=legacy_model, rhs=[10, 100, 0])
+def test_top_level_body_mesh_and_model_rhs_match_direct_model_mesh_config():
+    direct_model = polyfem.model()
+    direct_body = direct_model.mesh(mesh="beam.msh")
+    direct_body.material(polyfem.neo_hookean(E=100000.0, nu=0.3))
+    direct_body.surface_all(id=1).dirichlet(value=[0.0, 0.0, 0.0])
+    direct_config = polyfem.config(model=direct_model, rhs=[10, 100, 0])
 
     model = polyfem.model()
     mesh_descriptor = polyfem.mesh(mesh="beam.msh")
@@ -542,13 +586,13 @@ def test_top_level_body_mesh_and_model_rhs_match_legacy_builder_payload():
     model.rhs([10, 100, 0])
     config = polyfem.config(model=model)
 
-    assert config.as_dict() == legacy_config.as_dict()
+    assert config.as_dict() == direct_config.as_dict()
     assert mesh_descriptor.as_dict() == mesh_payload_before_attach
 
-    legacy_canonical = prepare_canonical_solve_input(
+    direct_canonical = prepare_canonical_solve_input(
         vertices=None,
         cells=None,
-        cfg=legacy_config,
+        cfg=direct_config,
         dtype=None,
     )
     canonical = prepare_canonical_solve_input(
@@ -557,7 +601,7 @@ def test_top_level_body_mesh_and_model_rhs_match_legacy_builder_payload():
         cfg=config,
         dtype=None,
     )
-    assert canonical.backend_settings == legacy_canonical.backend_settings
+    assert canonical.backend_settings == direct_canonical.backend_settings
 
 
 def test_body_rhs_preserves_each_body_selection_and_rejects_conflicts():
@@ -772,7 +816,8 @@ def test_model_builder_can_bind_obstacle_surface_displacement():
         surface_selection=1000,
     )
     assert surface is not None
-    surface.obstacle_displacement(value=[1, 0, 0])
+    apply_displacement = getattr(surface, "obstacle_displacement")
+    apply_displacement(value=[1, 0, 0])
     config = model.config()
 
     assert config.as_dict()["geometry"] == [
@@ -844,7 +889,6 @@ def _load_source_config(source_path: Path) -> dict[str, Any]:
         merged = _apply_json_patch(merged, patch)
 
     _resolve_mesh_paths(merged, source_path.parent)
-    _normalize_solver_fallbacks(merged)
     _normalize_generated_mesh_payloads(merged, source_path.parent)
     return merged
 
@@ -903,18 +947,6 @@ def _resolve_mesh_paths(value: Any, source_dir: Path) -> None:
                 value[key] = str((source_dir / path_value).resolve())
         for child in value.values():
             _resolve_mesh_paths(child, source_dir)
-
-
-def _normalize_solver_fallbacks(config: dict[str, Any]) -> None:
-    solver = config.get("solver")
-    if not isinstance(solver, dict):
-        return
-    linear = solver.get("linear")
-    if not isinstance(linear, dict):
-        return
-    solver_name = linear.get("solver")
-    if isinstance(solver_name, list):
-        linear["solver"] = solver_name[0]
 
 
 def _normalize_generated_mesh_payloads(config: dict[str, Any], source_dir: Path) -> None:

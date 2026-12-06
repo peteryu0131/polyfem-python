@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any, Callable, Optional
 
-import numpy as np
 from numpy.typing import ArrayLike, DTypeLike
 
 from . import _solve_backend as _backend
@@ -36,14 +35,8 @@ def _result_from_backend_return(ret) -> Result:
     if "sol" not in ret:
         raise RuntimeError("PolyFEM backend result bundle is missing required keys: sol")
 
-    meta = {}
-    if isinstance(ret.get("meta"), dict):
-        meta.update(ret["meta"])
-
-    return Result(
-        np.asarray(ret["sol"]),
-        meta=meta,
-    )
+    meta = ret.get("meta")
+    return Result(ret["sol"], meta=meta if isinstance(meta, dict) else None)
 
 
 def run_pipeline(

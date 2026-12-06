@@ -9,7 +9,6 @@ in ``solve.py``.
 
 from __future__ import annotations
 
-import copy
 import importlib
 import json
 from typing import Any, Callable, Dict, Optional
@@ -84,7 +83,7 @@ def _configure_json_mode(
     backend_settings: Optional[Dict[str, Any]] = None,
 ) -> None:
     settings_dict = (
-        copy.deepcopy(backend_settings)
+        backend_settings
         if backend_settings is not None
         else build_canonical_solver_settings(
             cfg,
@@ -114,7 +113,7 @@ def _configure_array_mode(
             "Use model selections, or put boundary tags in a mesh file."
         )
     settings_dict = (
-        copy.deepcopy(backend_settings)
+        backend_settings
         if backend_settings is not None
         else build_canonical_solver_settings(
             cfg,

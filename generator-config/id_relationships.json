@@ -1,7 +1,8 @@
 {
+  "whole_selections": ["surface"],
   "id_groups": {
     "boundary": {"members": ["surface", "point"], "same_methods": true},
-    "curve": {}
+    "curve": {"producer": "geometry[*].curve_selection"}
   },
   "relationships": [
     {
@@ -47,87 +48,18 @@
       "status": "required"
     },
     {
-      "namespace": "surface",
-      "producer": "geometry[*].surface_selection",
-      "consumer": "boundary_conditions.dirichlet_boundary[*].id",
-      "builder_api": "surface.dirichlet",
-      "status": "required"
-    },
-    {
-      "namespace": "surface",
-      "producer": "geometry[*].surface_selection",
-      "consumer": "boundary_conditions.neumann_boundary[*].id",
-      "builder_api": "surface.neumann",
-      "status": "required"
-    },
-    {
-      "namespace": "surface",
-      "producer": "geometry[*].surface_selection",
-      "consumer": "boundary_conditions.normal_aligned_neumann_boundary[*].id",
-      "builder_api": "surface.normal_aligned_neumann",
-      "status": "required"
-    },
-    {
-      "namespace": "surface",
-      "producer": "geometry[*].surface_selection",
-      "consumer": "boundary_conditions.pressure_boundary[*].id",
-      "builder_api": "surface.pressure",
-      "status": "required"
-    },
-    {
-      "namespace": "surface",
-      "producer": "geometry[*].surface_selection",
-      "consumer": "boundary_conditions.pressure_cavity[*].id",
-      "builder_api": "surface.pressure_cavity",
-      "status": "required"
-    },
-    {
-      "namespace": "surface",
-      "producer": "geometry[*].surface_selection",
-      "consumer": "boundary_conditions.obstacle_displacements[*].id",
-      "builder_api": "surface.obstacle_displacement",
-      "status": "required"
-    },
-    {
-      "namespace": "point",
-      "producer": "geometry[*].point_selection",
-      "consumer": "boundary_conditions.dirichlet_boundary[*].id",
-      "builder_api": "point.dirichlet",
-      "status": "required"
-    },
-    {
-      "namespace": "point",
-      "producer": "geometry[*].point_selection",
-      "consumer": "boundary_conditions.neumann_boundary[*].id",
-      "builder_api": "point.neumann",
-      "status": "required"
-    },
-    {
-      "namespace": "point",
-      "producer": "geometry[*].point_selection",
-      "consumer": "boundary_conditions.normal_aligned_neumann_boundary[*].id",
-      "builder_api": "point.normal_aligned_neumann",
-      "status": "required"
-    },
-    {
-      "namespace": "point",
-      "producer": "geometry[*].point_selection",
-      "consumer": "boundary_conditions.pressure_boundary[*].id",
-      "builder_api": "point.pressure",
-      "status": "required"
-    },
-    {
-      "namespace": "point",
-      "producer": "geometry[*].point_selection",
-      "consumer": "boundary_conditions.pressure_cavity[*].id",
-      "builder_api": "point.pressure_cavity",
-      "status": "required"
-    },
-    {
-      "namespace": "point",
-      "producer": "geometry[*].point_selection",
-      "consumer": "boundary_conditions.obstacle_displacements[*].id",
-      "builder_api": "point.obstacle_displacement",
+      "producers": {
+        "surface": "geometry[*].surface_selection",
+        "point": "geometry[*].point_selection"
+      },
+      "methods": {
+        "dirichlet": "boundary_conditions.dirichlet_boundary[*].id",
+        "neumann": "boundary_conditions.neumann_boundary[*].id",
+        "normal_aligned_neumann": "boundary_conditions.normal_aligned_neumann_boundary[*].id",
+        "pressure": "boundary_conditions.pressure_boundary[*].id",
+        "pressure_cavity": "boundary_conditions.pressure_cavity[*].id",
+        "obstacle_displacement": "boundary_conditions.obstacle_displacements[*].id"
+      },
       "status": "required"
     }
   ]

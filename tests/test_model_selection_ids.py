@@ -3,17 +3,83 @@
 import pytest
 
 import polyfem
-from polyfempy._model_builder import SelectionHandle
+from polyfempy._model_builder import BodyHandle, GeometryHandle, ObstacleHandle, SelectionHandle
 
 
 def select_left(body):
     return body.surface_axis(axis="-x", position=0.0, relative=True)
 
 
+def test_geometry_factory_return_types_match_the_registered_handles():
+    model = polyfem.model()
+    body: BodyHandle = model.mesh(mesh="beam.msh")
+    wall: ObstacleHandle = model.mesh(mesh="wall.msh", is_obstacle=True)
+    obstacle: ObstacleHandle = model.mesh_array(mesh="walls.msh", is_obstacle=True)
+    sequence: None = model.mesh_sequence(mesh_sequence="frames/", is_obstacle=True)
+    surface = model.mesh(mesh="wall.msh", is_obstacle=True, surface_selection=9)
+    with pytest.raises(TypeError, match="surface_selection"):
+        model.mesh_sequence(mesh_sequence="frames/", is_obstacle=True, surface_selection=12)
+    unselected: None = model.mesh(mesh="floor.obj", is_obstacle=True, surface_selection=0)
+    raw_geometry: GeometryHandle = model.mesh(mesh="tagged.msh", volume_selection=0)
+
+    assert isinstance(body, BodyHandle) and body.selection_ref.backend_id == 1
+    assert isinstance(obstacle, ObstacleHandle)
+    assert isinstance(wall, ObstacleHandle)
+    assert sequence is None
+    assert isinstance(surface, SelectionHandle) and surface.selection_ref.backend_id == 9
+    assert unselected is None
+    assert isinstance(raw_geometry, GeometryHandle)
+    assert model.config().as_dict()["geometry"][-1]["volume_selection"] == 0
+
+
+@pytest.mark.parametrize("label", [-70, 1000])
+def test_integer_volume_labels_keep_their_value_and_handle_kind(label: int):
+    model = polyfem.model()
+    geometry = model.mesh(mesh="beam.msh", volume_selection=label)
+    assert isinstance(geometry, BodyHandle if label > 0 else GeometryHandle)
+    assert model.config().as_dict()["geometry"][0]["volume_selection"] == label
+
+
+def test_keep_volume_selection_preserves_an_assigned_tag_after_uniform_rhs():
+    model = polyfem.model()
+    tagged = model.mesh(mesh="tagged.msh", volume_selection=1000)
+    assert isinstance(tagged, BodyHandle)
+    tagged.rhs(value=[0, -1])
+    loose = model.mesh(mesh="loose.msh")
+    loose.rhs(value=[0, -1])
+    kept = model.mesh(mesh="kept.msh")
+    kept.rhs(value=[0, -1])
+    before = model.config()
+
+    kept.keep_volume_selection()
+    kept.keep_volume_selection()
+    after = model.config().as_dict()
+    assert [g.get("volume_selection") for g in before.as_dict()["geometry"]] == [1000, None, None]
+    assert [g.get("volume_selection") for g in after["geometry"]] == [1000, None, 1002]
+    assert after["boundary_conditions"]["rhs"] == [0, -1]
+
+
+def test_model_keeps_automatic_volume_ids_for_bodies_only():
+    model = polyfem.model(keep_volume_selections=True)
+    first = model.mesh(mesh="first.msh")
+    model.mesh(mesh="shared.msh", same_volume_as=first)
+    descriptor = polyfem.mesh(mesh="second.msh")
+    model.body().mesh(descriptor)
+    model.mesh(mesh="wall.obj", is_obstacle=True)
+    regions = [{"id": 9, "axis": "-x", "position": 0.0}]
+    model.mesh(mesh="regions.msh", volume_selection=regions)
+
+    geometry = model.config().as_dict()["geometry"]
+    assert [g.get("volume_selection") for g in geometry] == [1, 1, 2, None, regions]
+    assert "volume_selection" not in descriptor.as_dict()
+
+
 def test_repeated_partial_selection_keeps_one_geometry_rule():
     model = polyfem.model()
     body = model.mesh(mesh="part.msh")
     first = select_left(body)
+    assert type(body).surface_axis.__module__ == "polyfempy.generated_api.handle_methods"
+    assert type(first).dirichlet.__module__ == "polyfempy.generated_api.handle_methods"
     first.dirichlet(value=[0, 0])
     second = select_left(body)
     second.neumann(value=[1, 0])
@@ -39,6 +105,24 @@ def test_repeated_whole_surface_reuses_its_id(direct_first):
     cfg = model.config().as_dict()
     assert cfg["geometry"][0]["surface_selection"] == first.selection_ref.backend_id
     assert cfg["boundary_conditions"]["neumann_boundary"][0]["id"] == first.selection_ref.backend_id
+
+
+@pytest.mark.parametrize("fields", [{}, {"id": 100}])
+def test_rejected_partial_surface_leaves_next_boundary_id_available(fields):
+    def build(reject_partial):
+        model = polyfem.model()
+        first = model.mesh(mesh="first.msh")
+        first.dirichlet(value=[0, 0])
+        if reject_partial:
+            with pytest.raises(ValueError, match="whole-boundary"):
+                first.surface_axis(axis="-x", position=0.0, **fields)
+        second = model.mesh(mesh="second.msh")
+        second.surface_all().neumann(value=[0, 1])
+        return model.config().as_dict()
+
+    expected = build(False)
+    assert [item["surface_selection"] for item in expected["geometry"]] == [1, 2]
+    assert build(True) == expected
 
 
 @pytest.mark.parametrize("field", ["point_selection", "surface_selection", "volume_selection"])
@@ -142,6 +226,7 @@ def test_explicit_shared_ids_remain_supported():
     model = polyfem.model()
     for mesh in ("first.msh", "second.msh"):
         body = model.mesh(mesh=mesh, volume_selection=7)
+        assert isinstance(body, BodyHandle)
         body.material(polyfem.neo_hookean(E=1000, nu=0.3))
         body.surface_all(id=9).dirichlet(value=[0, 0])
     cfg = model.config().as_dict()

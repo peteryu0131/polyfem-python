@@ -29,6 +29,24 @@ def _canonical_path_text(path: Path) -> str:
 
 
 class GeneratedPayloadTests(unittest.TestCase):
+    def test_linear_solver_name_or_candidate_list(self):
+        import polyfem
+
+        name = "Eigen::SimplicialLDLT"
+        candidates = ["Eigen::AccelerateLDLT", name]
+        linear = polyfem.linear(solver=candidates)
+        self.assertEqual(linear.as_dict()["solver"], candidates)
+        linear.solver = name
+        self.assertEqual(linear.as_dict()["solver"], name)
+        linear.solver = candidates
+        self.assertEqual(linear.as_dict()["solver"], candidates)
+        with self.assertRaises(ValueError):
+            linear.solver = []
+        with self.assertRaises(TypeError):
+            linear.solver = [12]
+        with self.assertRaises(ValueError):
+            linear.solver = "unknown-as-single-solver"
+
     def test_generated_payload_helpers_live_in_solve_contract(self):
         self.assertFalse((_REPO / "python" / "polyfempy" / "api" / "_generated_payload.py").exists())
 

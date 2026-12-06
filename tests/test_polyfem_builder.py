@@ -6,8 +6,8 @@ import sys
 import tempfile
 import unittest
 
-from polyfempy._selection_refs import SelectionPool
-from polyfempy._model_builder import SelectionHandle
+from polyfempy.generated_api.relationship_store import SelectionPool
+from polyfempy._model_builder import BodyHandle, SelectionHandle
 from polyfempy.generated_api import generated_api
 from polyfempy.generated_api.generated_api import ModelBuilder
 
@@ -517,7 +517,7 @@ class ModelBuilderTests(unittest.TestCase):
         model = make_builder(FakeGeneratedApi(), relationships=relationships)
         body = model.mesh(mesh="beam.msh")
 
-        body.alt_material({"type": "NeoHookean", "E": 20.0, "nu": 0.45})
+        getattr(body, "alt_material")({"type": "NeoHookean", "E": 20.0, "nu": 0.45})
 
         self.assertEqual(
             [{"type": "NeoHookean", "E": 20.0, "nu": 0.45, "id": 1}],
@@ -628,6 +628,7 @@ class ModelBuilderTests(unittest.TestCase):
         )
 
         body = model.mesh(mesh="beam.msh", volume_selection=7)
+        assert isinstance(body, BodyHandle)
         body.material({"type": "NeoHookean", "E": 20.0, "nu": 0.45})
         next_body = model.mesh(mesh="other.msh")
 
@@ -858,8 +859,8 @@ class ModelBuilderTests(unittest.TestCase):
         )
         body = model.mesh(mesh="body.obj")
 
-        surface = body.surface_ring(radius=0.01)
-        point = body.point_ring(radius=0.02)
+        surface = getattr(body, "surface_ring")(radius=0.01)
+        point = getattr(body, "point_ring")(radius=0.02)
         surface.dirichlet(value=[0, 0])
         point.neumann(value=[0, -10])
 
@@ -1012,33 +1013,33 @@ class ModelBuilderTests(unittest.TestCase):
         self.assertNotIn("output", cfg)
         self.assertNotIn("solver", cfg)
 
-    def test_body_mesh_matches_legacy_model_mesh_without_mutating_descriptor(self):
+    def test_body_mesh_matches_model_mesh_without_mutating_descriptor(self):
         api = FakeGeneratedApi()
 
-        legacy_model = make_builder(
+        direct_model = make_builder(
             api,
             relationships=POLYFEM_RELATIONSHIPS,
             selection_helper_rules=POLYFEM_SELECTION_HELPER_RULES,
         )
-        legacy_body = legacy_model.mesh(mesh="beam.msh")
-        legacy_body.material(api.neo_hookean(E=20.0, nu=0.45))
-        legacy_body.surface_axis(axis=1, position=0.5).dirichlet(value=[0, 0])
-        legacy_cfg = legacy_model.config(rhs=[0, 0])
+        direct_body = direct_model.mesh(mesh="beam.msh")
+        direct_body.material(api.neo_hookean(E=20.0, nu=0.45))
+        direct_body.surface_axis(axis=1, position=0.5).dirichlet(value=[0, 0])
+        direct_cfg = direct_model.config(rhs=[0, 0])
 
-        new_model = make_builder(
+        descriptor_model = make_builder(
             api,
             relationships=POLYFEM_RELATIONSHIPS,
             selection_helper_rules=POLYFEM_SELECTION_HELPER_RULES,
         )
         mesh_descriptor = api.mesh(mesh="beam.msh")
-        body = new_model.body()
+        body = descriptor_model.body()
         body.mesh(mesh_descriptor)
         body.material(api.neo_hookean(E=20.0, nu=0.45))
         body.surface_axis(axis=1, position=0.5).dirichlet(value=[0, 0])
-        new_model.rhs([0, 0])
-        new_cfg = new_model.config()
+        descriptor_model.rhs([0, 0])
+        descriptor_cfg = descriptor_model.config()
 
-        self.assertEqual(legacy_cfg, new_cfg)
+        self.assertEqual(direct_cfg, descriptor_cfg)
         self.assertEqual({"mesh": "beam.msh"}, mesh_descriptor)
 
     def test_body_requires_mesh_before_body_or_surface_bindings(self):
@@ -1094,7 +1095,7 @@ class ModelBuilderTests(unittest.TestCase):
         )
         body = model.mesh(mesh="beam.msh")
 
-        body.constraint({"value": "fixed"})
+        getattr(body, "constraint")({"value": "fixed"})
         cfg = model.config()
 
         self.assertEqual(
@@ -1115,7 +1116,7 @@ class ModelBuilderTests(unittest.TestCase):
         model = make_builder(FakeGeneratedApi(), relationships=relationships)
         body = model.mesh(mesh="beam.msh")
 
-        with self.assertRaisesRegex(AttributeError, "body.material"):
+        with self.assertRaisesRegex(AttributeError, "material"):
             body.material({"type": "NeoHookean", "E": 20.0, "nu": 0.45})
 
 

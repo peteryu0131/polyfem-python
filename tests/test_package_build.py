@@ -143,5 +143,5 @@ def test_package_discovery_preserves_installed_names():
         assert Path(command.get_package_dir(package)) == Path("python", *package.split("."))
     assert "polyfempy.generated_api.generator" not in packages
     shipped_modules = {name for _, name, _ in command.find_all_modules()}
-    assert {"_model_builder", "_selection_refs"} <= shipped_modules
+    assert {"_model_builder", "relationship_store"} <= shipped_modules
     assert options["ext_modules"][0].name == "polyfempy.polyfempy"

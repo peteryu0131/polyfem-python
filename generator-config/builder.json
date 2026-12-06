@@ -1,8 +1,28 @@
 {
   "exclude_paths": ["/preset_problem", "/tests"],
+  "string_candidate_paths": ["/solver/linear/solver"],
   "builder": {
     "base": "polyfempy._model_builder.ModelBuilder",
     "source_root": "../python",
+    "item_returns": {
+      "geometry": {
+        "flag": "is_obstacle",
+        "false": {"field": "volume_selection", "missing": "BodyHandle", "positive_int": "BodyHandle", "other": "GeometryHandle"},
+        "true": {
+          "field": "surface_selection",
+          "missing": {"default": "ObstacleHandle", "mesh_sequence": null},
+          "positive_int": "SelectionHandle",
+          "other": null
+        }
+      }
+    },
+    "read_write_sections": ["space", "initial_conditions", "materials"],
+    "handle_scopes": {
+      "BodyHandle": ["body", "surface", null],
+      "GeometryHandle": ["surface", null],
+      "ObstacleHandle": ["surface"]
+    },
+    "shareable_namespaces": ["surface"],
     "helpers": ["body"]
   },
   "record_helpers": [

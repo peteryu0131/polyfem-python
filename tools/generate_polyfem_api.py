@@ -52,6 +52,8 @@ def workflow_steps(
         str(GENERATED_DIR),
         "--overrides",
         str(GENERATOR_CONFIG_DIR / "builder.json"),
+        "--backend-export",
+        str(GENERATOR_CONFIG_DIR / "backend_export.json"),
         "--relationships",
         str(GENERATOR_CONFIG_DIR / "id_relationships.json"),
         "--api-aliases",
@@ -97,6 +99,7 @@ def missing_required_paths(
         GENERATOR_CONFIG_DIR / "api_aliases.json",
         GENERATOR_CONFIG_DIR / "id_relationships.json",
         GENERATOR_CONFIG_DIR / "builder.json",
+        GENERATOR_CONFIG_DIR / "backend_export.json",
         POLYFEMPY_PACKAGE_DIR,
     ]
     for include_spec_dir in include_spec_dirs:

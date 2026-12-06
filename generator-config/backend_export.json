@@ -1,0 +1,30 @@
+{
+  "unwrap_singletons": [
+    "/geometry/*/transformation/scale",
+    "/geometry/*/transformation/rotation"
+  ],
+  "unwrap_singletons_without": {"/materials": "id"},
+  "omit_defaults": {
+    "/geometry/*/transformation": ["translation", "rotation", "scale", "rotation_mode"],
+    "/solver/advanced": [
+      "cache_size", "lump_mass_matrix", "lagged_regularization_weight",
+      "lagged_regularization_iterations", "check_inversion", "jacobian_threshold",
+      "characteristic_length", "characteristic_force_density"
+    ],
+    "/solver/nonlinear": [
+      "rel_grad_norm_tol", "newton_decrement_tol", "rel_x_delta_tol", "first_grad_norm_tol",
+      "norm_type", "max_iterations", "allow_out_of_iterations"
+    ],
+    "/solver/nonlinear/line_search": [
+      "use_grad_norm_tol", "min_step_size", "max_step_size_iter", "min_step_size_final",
+      "max_step_size_iter_final", "default_init_step_size", "step_ratio"
+    ],
+    "/solver/nonlinear/advanced": [
+      "f_delta_tol", "f_delta_step_tol", "derivative_along_delta_x_tol", "apply_gradient_fd", "gradient_fd_eps"
+    ]
+  },
+  "omit_empty_objects": [
+    "/geometry/*/transformation", "/solver/advanced",
+    "/solver/nonlinear/line_search", "/solver/nonlinear/advanced"
+  ]
+}

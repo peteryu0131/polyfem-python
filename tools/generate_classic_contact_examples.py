@@ -24,6 +24,7 @@ sys.path.insert(0, str(CLASSIC_EXAMPLES))
 
 from _contact_source_loader import load_contact_source_payload  # noqa: E402
 from polyfempy.generated_api import generated_api as polyfem  # noqa: E402
+from polyfempy.generated_api.relationship_store import read_builder_manifest  # noqa: E402
 
 
 TARGET_NAME_OVERRIDES = {
@@ -45,32 +46,26 @@ BODY_ITEM_CLASSES = {
     "discr_order": polyfem.Root.Space.Discr_order.List.Item,
 }
 
-BOUNDARY_ITEM_CLASSES = {
-    "dirichlet_boundary": (
-        "dirichlet",
-        polyfem.Root.Boundary_conditions.Dirichlet_boundary.Item,
-    ),
-    "neumann_boundary": (
-        "neumann",
-        polyfem.Root.Boundary_conditions.Neumann_boundary.Item,
-    ),
-    "normal_aligned_neumann_boundary": (
-        "normal_aligned_neumann",
-        polyfem.Root.Boundary_conditions.Normal_aligned_neumann_boundary.Item,
-    ),
-    "pressure_boundary": (
-        "pressure",
-        polyfem.Root.Boundary_conditions.Pressure_boundary.Item,
-    ),
-    "pressure_cavity": (
-        "pressure_cavity",
-        polyfem.Root.Boundary_conditions.Pressure_cavity.Item,
-    ),
-    "obstacle_displacements": (
-        "obstacle_displacement",
-        polyfem.Root.Boundary_conditions.Obstacle_displacements.Item,
-    ),
-}
+
+def boundary_methods_from_manifest(manifest: dict) -> dict[str, tuple[str, str]]:
+    methods = {}
+    for relation in manifest["relationships"]:
+        scope, method = relation["builder_api"].split(".", 1)
+        if scope not in manifest["selection_methods"]:
+            continue
+        target = re.fullmatch(r"boundary_conditions\.(\w+)\[\*\]\.(\w+)", relation["consumer"])
+        if target:
+            section, id_field = target.groups()
+            methods[section] = (method, id_field)
+    # Keep calls in the spec's field order, including when a model mixes boundary conditions.
+    return {
+        section: methods[section]
+        for section in polyfem._FIELD_WRAPPERS[polyfem.Root.Boundary_conditions]
+        if section in methods
+    }
+
+
+BOUNDARY_METHODS = boundary_methods_from_manifest(read_builder_manifest(polyfem))
 
 PREFERRED_FACTORY_NAMES = {
     polyfem.Root.Output.Data: "output_data",
@@ -236,15 +231,23 @@ def render_builder_config(payload: dict[str, Any]) -> str | None:
     material_by_id = {item["id"]: item for item in materials if "id" in item}
     selection_handle_by_id: dict[int, list[str]] = {}
     boundary_ids = set()
-    for section in BOUNDARY_ITEM_CLASSES:
+    for section, (_, id_field) in BOUNDARY_METHODS.items():
         for item in normalize_optional_items(payload.get("boundary_conditions", {}).get(section)):
-            if isinstance(item, dict) and isinstance(item.get("id"), int):
-                boundary_ids.add(item["id"])
+            if isinstance(item, dict) and isinstance(item.get(id_field), int):
+                boundary_ids.add(item[id_field])
     conditions = payload.get("boundary_conditions", {})
     rhs = conditions.get("rhs")
     # A mesh with file-defined tags can overlap a different mesh's explicit ID.
     # Keep the source's global RHS when it mixes the two tagging schemes.
     volume_tag_modes = {"volume_selection" in item for item in geometry if not item.get("is_obstacle")}
+    # Each deformable body takes a volume ID; labeled obstacles may also reserve one.
+    volume_labels = (item.get("volume_selection") for item in geometry
+                     if not item.get("is_obstacle") or "volume_selection" in item)
+    automatic_ids_match = all(label == index for index, label in enumerate(volume_labels, start=1))
+    # Material bindings already write their body's tag. Other source tags need the model option.
+    keep_volume_selections = automatic_ids_match and any(
+        item.get("volume_selection") not in material_by_id for item in geometry if not item.get("is_obstacle")
+    )
     use_body_rhs = (
         isinstance(rhs, list)
         and bool(rhs)
@@ -275,7 +278,8 @@ def render_builder_config(payload: dict[str, Any]) -> str | None:
     consumed_top_sections = {"geometry"}
     if len(material_by_id) == len(materials):
         consumed_top_sections.add("materials")
-    lines = ["model = polyfem.model()", ""]
+    model_options = "keep_volume_selections=True" if keep_volume_selections else ""
+    lines = [f"model = polyfem.model({model_options})", ""]
 
     for index, material in enumerate(material_by_id.values(), start=1):
         material_id = material["id"]
@@ -310,7 +314,9 @@ def render_builder_config(payload: dict[str, Any]) -> str | None:
         is_obstacle = bool(mesh_values.get("is_obstacle", False))
         selection = mesh_values.get("volume_selection")
         volume_id = selection if isinstance(selection, int) and selection > 0 else None
-        if volume_id is not None and not is_obstacle and item_type == "mesh" and volume_id in material_by_id:
+        if volume_id is not None and not is_obstacle and (
+            keep_volume_selections or (item_type == "mesh" and volume_id in material_by_id)
+        ):
             mesh_values.pop("volume_selection")
         if is_obstacle:
             if point_selection not in (None, 0):
@@ -578,18 +584,20 @@ def render_boundary_bindings(
 
     lines: list[str] = []
     rhs = boundary_conditions.get("rhs")
-    for section, (method, item_cls) in BOUNDARY_ITEM_CLASSES.items():
+    for section, (method, id_field) in BOUNDARY_METHODS.items():
+        _, wrapper = polyfem._FIELD_WRAPPERS[polyfem.Root.Boundary_conditions][section]
         items = normalize_optional_items(boundary_conditions.get(section))
         for item in items:
-            if not isinstance(item, dict) or item.get("id") not in selection_handle_by_id:
+            if not isinstance(item, dict) or item.get(id_field) not in selection_handle_by_id:
                 return None, None, set()
-            item_values = without_key(item, "id")
-            for selection_var in selection_handle_by_id[item["id"]]:
+            item_cls = polyfem._select_variant(item, polyfem._LIST_VARIANTS[wrapper])
+            item_values = without_key(item, id_field)
+            for selection_var in selection_handle_by_id[item[id_field]]:
                 lines.extend(render_method_call(
                     selection_var, method, [], render_kwargs(item_cls, item_values, 4), 0,
                 ).splitlines())
 
-    handled = {"rhs", *BOUNDARY_ITEM_CLASSES}
+    handled = {"rhs", *BOUNDARY_METHODS}
     if any(key not in handled for key in boundary_conditions):
         return None, None, set()
     if lines:
