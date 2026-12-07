@@ -259,9 +259,9 @@ def _config_payload_for_backend_run(cfg: Any) -> dict[str, Any]:
             raise TypeError(
                 f"cfg.as_dict() must return dict, got {type(payload).__name__}"
             )
-        from polyfempy.runtime._solve_contract import prepare_generated_backend_payload
+        from polyfempy.generated_api.generated_class import export_backend_settings
 
-        return prepare_generated_backend_payload(payload)
+        return export_backend_settings(payload)
 
     raise TypeError(
         "polyfem_config must be a dict or object "

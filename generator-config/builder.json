@@ -13,6 +13,12 @@
           "missing": {"default": "ObstacleHandle", "mesh_sequence": null},
           "positive_int": "SelectionHandle",
           "other": null
+        },
+        "constructors": {
+          "BodyHandle": {"factory": "_body_from_geometry", "args": ["owner_id", "fields"]},
+          "GeometryHandle": {"factory": "_geometry_type", "args": ["model", "owner_id"]},
+          "ObstacleHandle": {"factory": "_obstacle_type", "args": ["model", "record"]},
+          "SelectionHandle": {"factory": "_surface_from_geometry", "args": ["fields"]}
         }
       }
     },

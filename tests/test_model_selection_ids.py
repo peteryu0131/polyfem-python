@@ -114,7 +114,7 @@ def test_rejected_partial_surface_leaves_next_boundary_id_available(fields):
         first = model.mesh(mesh="first.msh")
         first.dirichlet(value=[0, 0])
         if reject_partial:
-            with pytest.raises(ValueError, match="whole-boundary"):
+            with pytest.raises(ValueError, match="surface_selection.*whole selection"):
                 first.surface_axis(axis="-x", position=0.0, **fields)
         second = model.mesh(mesh="second.msh")
         second.surface_all().neumann(value=[0, 1])
@@ -258,11 +258,17 @@ def test_file_surface_refs_belong_to_the_model_and_reserve_all_tags(tmp_path):
     sideset.write_text("1 0\n5 1\n", encoding="utf-8")
     model = polyfem.model()
     tagged = model.mesh(mesh="tagged.msh")
+    before = model.config().as_dict()
+    with pytest.raises(ValueError, match="Specify a tag"):
+        tagged.surface_from_file(sideset)
+    with pytest.raises(ValueError, match="positive tag"):
+        tagged.surface_from_file(sideset, tag=2)
+    assert model.config().as_dict() == before
     tagged.surface_from_file(sideset, tag=1).dirichlet(value=[0, 0])
-    tagged.surface_from_file(sideset, tag=5).neumann(value=[1, 0])
     other = model.mesh(mesh="other.msh").surface_all()
+    assert other.selection_ref.backend_id == 6
+    tagged.surface_from_file(sideset, tag=5).neumann(value=[1, 0])
     other.dirichlet(value=[1, 0])
-    assert other.selection_ref.backend_id > 5
     boundary = model.config().as_dict()["boundary_conditions"]
     assert boundary["dirichlet_boundary"][0]["id"] == 1
     assert boundary["neumann_boundary"][0]["id"] == 5

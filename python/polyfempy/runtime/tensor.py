@@ -46,29 +46,3 @@ def as_numpy(x, dtype=None):
     if not arr.flags.c_contiguous:
         arr = np.ascontiguousarray(arr)
     return arr, backend
-
-
-def from_numpy(arr, backend):
-    """Convert a NumPy array to the requested backend, sharing storage when possible."""
-    if backend == "torch":
-        torch = _maybe_import("torch")
-        if torch is None:
-            raise RuntimeError("Requested torch backend, but 'torch' is not installed.")
-        if not arr.flags.c_contiguous:
-            arr = np.ascontiguousarray(arr)
-        return torch.from_numpy(arr)
-
-    if backend == "jax":
-        jnp = _maybe_import("jax.numpy")
-        if jnp is None:
-            raise RuntimeError("Requested jax backend, but 'jax' is not installed.")
-        return jnp.asarray(arr)
-
-    return arr
-
-
-def to_backend(arr, backend):
-    """Convert an optional array, preserving None for absent fields."""
-    if arr is None:
-        return None
-    return from_numpy(arr, backend)

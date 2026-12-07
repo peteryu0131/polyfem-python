@@ -57,16 +57,18 @@ def test_rejected_elastic_material_has_parameter_hint():
         def set_settings(self, *args, **kwargs):
             raise RuntimeError("Invalid input json file")
     payload = {"materials": [{"type": "NeoHookean", "E": 1000}]}
-    with pytest.raises(RuntimeError, match=r"materials\[0\].*both E and nu"):
+    with pytest.raises(RuntimeError, match=r"materials\[0\] \(NeoHookean\) requires both E and nu, or both lambda and mu\.") as error:
         backend._apply_settings_json(RejectingSolver(), json.dumps(payload))
-    payload["materials"][0].update({"lambda": 1, "mu": 2})
-    with pytest.raises(RuntimeError, match="^Invalid input json file$"):
-        backend._apply_settings_json(RejectingSolver(), json.dumps(payload))
+    assert str(error.value.__cause__) == "Invalid input json file"
+    for parameters in ({"E": 1000, "nu": 0.3}, {"lambda": 1, "mu": 2}):
+        material = {"type": "NeoHookean", **parameters}
+        with pytest.raises(RuntimeError, match="^Invalid input json file$"):
+            backend._apply_settings_json(RejectingSolver(), json.dumps({"materials": material}))
 
 
 def test_successful_backend_settings_are_not_revalidated():
     class AcceptingSolver:
         def set_settings(self, value, strict_validation):
             assert strict_validation is True
-            assert json.loads(value) == {"materials": {"type": "CustomMaterial"}}
-    backend._apply_settings_json(AcceptingSolver(), '{"materials": {"type": "CustomMaterial"}}')
+            assert json.loads(value) == {"materials": {"type": "NeoHookean", "E": 1000}}
+    backend._apply_settings_json(AcceptingSolver(), '{"materials": {"type": "NeoHookean", "E": 1000}}')

@@ -1,4 +1,21 @@
 {
+  "required_field_hints": {"materials": "type"},
+  "runtime_defaults": ["/output/log/level"],
+  "settings_profiles": {
+    "generated": {"resolve_files": true, "apply_export_rules": true, "omit_nulls": true},
+    "raw": {"resolve_files": true, "omit_fields": ["extras", "_mesh_array_mode"], "omit_nulls": true, "keep_nulls_when": "common"},
+    "array": {"omit_fields": ["extras", "_mesh_array_mode"], "omit_nulls": true}
+  },
+  "file_paths": {
+    "root_field": "root_path",
+    "defer_when": "common",
+    "basename_fallbacks": {"/geometry/*/mesh": "../meshes"},
+    "profiles": {"generated": ["/contact/collision_mesh/mesh", "/contact/collision_mesh/linear_map"]}
+  },
+  "rename_fields": {
+    "/solver/nonlinear/advanced/f_delta": "f_delta_tol",
+    "/solver/augmented_lagrangian/nonlinear/advanced/f_delta": "f_delta_tol"
+  },
   "unwrap_singletons": [
     "/geometry/*/transformation/scale",
     "/geometry/*/transformation/rotation"

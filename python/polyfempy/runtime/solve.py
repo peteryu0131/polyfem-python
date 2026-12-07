@@ -55,13 +55,7 @@ def run_pipeline(
         dtype=dtype,
     )
     solver = _backend.build_solver()
-    _backend.configure_solver(
-        solver,
-        canonical.config,
-        canonical.full_json,
-        canonical.mesh_source,
-        backend_settings=canonical.backend_settings,
-    )
+    _backend.configure_solver(solver, canonical.backend_settings, canonical.mesh_source)
     ret = _backend.run_solver_stage(solver, canonical.backend_settings)
     return _result_from_backend_return(ret)
 

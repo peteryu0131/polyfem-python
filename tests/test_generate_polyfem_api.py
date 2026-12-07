@@ -3,11 +3,17 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
+import json
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+
+import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,6 +22,30 @@ GENERATOR_SCRIPT = ROOT / "python-from-jse" / "tools" / "generate_with_overrides
 POLYFEM_SOURCE_DIR = ROOT / "polyfem"
 POLYFEM_SCHEMA_FILE = POLYFEM_SOURCE_DIR / "json-specs" / "input-spec.json"
 GENERATED_DIR = ROOT / "python" / "polyfempy" / "generated_api"
+
+
+EXPECTED_GENERATOR_COMMAND = [
+    sys.executable,
+    str(GENERATOR_SCRIPT),
+    "--schema-file",
+    str(POLYFEM_SCHEMA_FILE),
+    "--output-file",
+    str(GENERATED_DIR / "generated_class.py"),
+    "--api-output-file",
+    str(GENERATED_DIR / "generated_api.py"),
+    "--manifest-dir",
+    str(GENERATED_DIR),
+    "--overrides",
+    str(ROOT / "generator-config" / "builder.json"),
+    "--backend-export",
+    str(ROOT / "generator-config" / "backend_export.json"),
+    "--relationships",
+    str(ROOT / "generator-config" / "id_relationships.json"),
+    "--api-aliases",
+    str(ROOT / "generator-config" / "api_aliases.json"),
+    "--model-entry",
+    "polyfem.model",
+]
 
 
 def import_workflow(module_name: str = "generate_polyfem_api_for_test"):
@@ -43,28 +73,7 @@ class GeneratePolyfemApiWorkflowTests(unittest.TestCase):
         self.assertEqual(0, result)
         self.assertEqual(
             [
-                [
-                    sys.executable,
-                    str(GENERATOR_SCRIPT),
-                    "--schema-file",
-                    str(POLYFEM_SCHEMA_FILE),
-                    "--output-file",
-                    str(GENERATED_DIR / "generated_class.py"),
-                    "--api-output-file",
-                    str(GENERATED_DIR / "generated_api.py"),
-                    "--manifest-dir",
-                    str(GENERATED_DIR),
-                    "--overrides",
-                    str(ROOT / "generator-config" / "builder.json"),
-                    "--backend-export",
-                    str(ROOT / "generator-config" / "backend_export.json"),
-                    "--relationships",
-                    str(ROOT / "generator-config" / "id_relationships.json"),
-                    "--api-aliases",
-                    str(ROOT / "generator-config" / "api_aliases.json"),
-                    "--model-entry",
-                    "polyfem.model",
-                ],
+                EXPECTED_GENERATOR_COMMAND,
             ],
             [call.args[0] for call in run_mock.call_args_list],
         )
@@ -256,28 +265,7 @@ class GeneratePolyfemApiWorkflowTests(unittest.TestCase):
         self.assertEqual(0, result)
         self.assertEqual(
             [
-                [
-                    sys.executable,
-                    str(GENERATOR_SCRIPT),
-                    "--schema-file",
-                    str(POLYFEM_SCHEMA_FILE),
-                    "--output-file",
-                    str(GENERATED_DIR / "generated_class.py"),
-                    "--api-output-file",
-                    str(GENERATED_DIR / "generated_api.py"),
-                    "--manifest-dir",
-                    str(GENERATED_DIR),
-                    "--overrides",
-                    str(ROOT / "generator-config" / "builder.json"),
-                    "--backend-export",
-                    str(ROOT / "generator-config" / "backend_export.json"),
-                    "--relationships",
-                    str(ROOT / "generator-config" / "id_relationships.json"),
-                    "--api-aliases",
-                    str(ROOT / "generator-config" / "api_aliases.json"),
-                    "--model-entry",
-                    "polyfem.model",
-                ],
+                EXPECTED_GENERATOR_COMMAND,
                 [
                     sys.executable,
                     "-m",
@@ -357,6 +345,79 @@ class GeneratePolyfemApiWorkflowTests(unittest.TestCase):
         self.assertIn("linear-solver-spec.json", stderr.getvalue())
         self.assertIn("--include-spec-dir", stderr.getvalue())
         run_mock.assert_not_called()
+
+
+def test_curve_load_extension_from_spec_and_relationships(tmp_path, monkeypatch):
+    workflow = import_workflow()
+    specs = POLYFEM_SCHEMA_FILE.parent
+    revision = workflow._polysolve_revision_from_recipe(POLYFEM_SOURCE_DIR)
+    if not revision:
+        pytest.skip("The PolyFEM spec and its pinned PolySolve revision are required")
+    solver_specs = workflow.POLYSOLVE_SPEC_CACHE_DIR / revision
+    if not workflow._linked_solver_specs_are_available([specs, solver_specs]):
+        pytest.skip("Generate the PolyFEM API first to cache the linked solver specs")
+
+    package = tmp_path / "python"
+    shutil.copytree(ROOT / "python", package, ignore=shutil.ignore_patterns(
+        "generated_api", "__pycache__", "*.pyd", "*.dll", "*.so", "*.egg-info"))
+    config_dir = tmp_path / "generator-config"
+    shutil.copytree(ROOT / "generator-config", config_dir)
+    monkeypatch.setattr(workflow, "GENERATED_DIR", package / "polyfempy/generated_api")
+    monkeypatch.setattr(workflow, "GENERATOR_CONFIG_DIR", config_dir)
+
+    schema = json.loads(POLYFEM_SCHEMA_FILE.read_text(encoding="utf-8"))
+    curve = "/geometry/*/curve_selection"
+    loads = "/boundary_conditions/curve_loads"
+    next(entry for entry in schema if entry["pointer"] == curve).update(type="list", default="skip")
+    next(entry for entry in schema if entry["pointer"] == "/boundary_conditions")["optional"].append("curve_loads")
+    schema.extend([
+        {"pointer": curve + "/*", "type": "object", "#type_name": "segment", "required": ["id", "start", "end"]},
+        {"pointer": loads, "type": "list"},
+        {"pointer": loads + "/*", "type": "object", "required": ["id", "value"]},
+    ])
+    for section in (curve, loads):
+        schema.append({"pointer": section + "/*/id", "type": "int", "min": 1})
+    for vector in (curve + "/*/start", curve + "/*/end", loads + "/*/value"):
+        schema.extend([{"pointer": vector, "type": "list", "min": 3, "max": 3},
+                       {"pointer": vector + "/*", "type": "float"}])
+    schema_file = tmp_path / "input-spec.json"
+    schema_file.write_text(json.dumps(schema), encoding="utf-8")
+    rules_file = config_dir / "id_relationships.json"
+    rules = json.loads(rules_file.read_text(encoding="utf-8"))
+    rules["relationships"].append({"namespace": "curve", "producer": "geometry[*].curve_selection",
+                                   "consumer": "boundary_conditions.curve_loads[*].id",
+                                   "builder_api": "curve.line_load", "status": "required"})
+    rules_file.write_text(json.dumps(rules), encoding="utf-8")
+    (command, cwd, _), = workflow.workflow_steps(False, schema_file=schema_file, include_spec_dirs=[specs, solver_specs])
+    subprocess.run(command, cwd=cwd, check=True)
+
+    probe = tmp_path / "curve_example.py"
+    probe.write_text("""
+from typing import get_type_hints
+
+import polyfem
+
+mesh = "polyfem-data/contact/meshes/3D/simple/cube.msh"
+a, b, c = [-0.5, -0.5, -0.5], [0.5, -0.5, -0.5], [0.5, -0.5, 0.5]
+force = [0, 0, -10]
+model = polyfem.model()
+block = model.mesh(mesh=mesh)
+edge = block.curve_segment(start=a, end=b)
+assert get_type_hints(block.curve_segment)["return"] is type(edge)
+edge.line_load(value=force)
+block.curve_segment(start=a, end=b).line_load(value=force)
+block.curve_segment(start=b, end=c).line_load(value=force)
+
+segments = [{"id": 1, "start": a, "end": b}, {"id": 2, "start": b, "end": c}]
+loads = [{"id": 1, "value": force}, {"id": 2, "value": force}]
+manual = polyfem.config(geometry=[polyfem.mesh(mesh=mesh, curve_selection=segments)],
+                        boundary_conditions=polyfem.boundary_conditions(curve_loads=loads))
+cfg = model.config().as_dict()
+assert cfg["geometry"][0]["curve_selection"] == segments
+assert cfg["boundary_conditions"]["curve_loads"] == loads
+assert cfg == manual.as_dict()
+""", encoding="utf-8")
+    subprocess.run([sys.executable, str(probe)], cwd=ROOT, env={**os.environ, "PYTHONPATH": str(package)}, check=True)
 
 
 if __name__ == "__main__":

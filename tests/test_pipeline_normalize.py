@@ -21,7 +21,6 @@ if str(_REPO / "python") not in sys.path:
 from polyfempy.runtime._solve_backend import configure_solver  # noqa: E402
 from polyfempy.runtime._solve_contract import (  # noqa: E402
     MeshSource,
-    build_canonical_solver_settings,
     build_full_json,
     choose_mesh_source,
     merge_user_cfg_over_full_json,
@@ -310,20 +309,12 @@ class CanonicalSolverSettingsTests(unittest.TestCase):
             "geometry": [{"mesh": "__array_body__:beam"}],
             "materials": {"E": 20.0, "nu": 0.3},
         }
-        mesh_source = MeshSource(
-            mode="guided_array",
-            vertices=np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]),
-            cells=np.array([[0, 1, 2]], dtype=np.int32),
-            body_ids=np.array([1], dtype=np.int32),
-            boundary_ids=None,
-            v_backend="numpy",
-        )
-
-        settings = build_canonical_solver_settings(
-            cfg,
-            full_json=None,
-            mesh_source=mesh_source,
-        )
+        cfg["_mesh_array_mode"] = {
+            "vertices": [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+            "cells": [[0, 1, 2]],
+            "body_ids": [1],
+        }
+        settings = prepare_canonical_solve_input(cfg=cfg, vertices=None, cells=None).backend_settings
 
         self.assertNotIn("__array_body__", json.dumps(settings))
         self.assertEqual(
@@ -331,6 +322,35 @@ class CanonicalSolverSettingsTests(unittest.TestCase):
             [{"type": "ground", "height": 0.0, "enabled": True, "is_obstacle": False}],
         )
         self.assertIsInstance(settings["materials"], list)
+
+    def test_common_nulls_and_file_paths_follow_the_input_profile(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "beam.msh").touch()
+            payload = {
+                "geometry": [{"mesh": "beam.msh"}], "common": "shared.json",
+                "output": {"log": None}, "root_path": str(folder),
+            }
+            path = folder / "case.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+
+            class Generated:
+                def as_dict(self):
+                    return payload
+
+            for cfg in (path, payload):
+                raw = prepare_canonical_solve_input(cfg=cfg, vertices=None, cells=None)
+                self.assertEqual(raw.backend_settings, payload)
+            generated = prepare_canonical_solve_input(cfg=Generated(), vertices=None, cells=None)
+            self.assertEqual(generated.backend_settings["output"], {})
+            self.assertEqual(generated.backend_settings["geometry"], payload["geometry"])
+
+            del payload["common"]
+            raw = prepare_canonical_solve_input(cfg=payload, vertices=None, cells=None)
+            self.assertEqual(raw.backend_settings["output"], {})
+            self.assertEqual(raw.backend_settings["geometry"], [{"mesh": str(folder / "beam.msh")}])
+            self.assertEqual(payload["output"], {"log": None})
+            self.assertEqual(payload["geometry"], [{"mesh": "beam.msh"}])
 
     def test_generated_config_preserves_supported_output_log_level(self):
         from polyfempy.generated_api import generated_api as polyfem
@@ -397,13 +417,7 @@ class ConfigureSolverContractTests(unittest.TestCase):
         }
         solver = FakeSolver()
 
-        configure_solver(
-            solver,
-            {},
-            full_json=None,
-            mesh_source=mesh_source,
-            backend_settings=backend_settings,
-        )
+        configure_solver(solver, backend_settings, mesh_source)
 
         assert solver.settings_json is not None
         self.assertNotIn("__array_body__", solver.settings_json)
@@ -431,10 +445,8 @@ class ConfigureSolverContractTests(unittest.TestCase):
         with self.assertRaisesRegex(NotImplementedError, "body_ids"):
             configure_solver(
                 FakeSolver(),
-                {},
-                full_json=None,
                 mesh_source=mesh_source,
-                backend_settings={
+                settings={
                     "pde": "LinearElasticity",
                     "geometry": [{"type": "ground", "height": 0.0}],
                     "materials": [{"type": "LinearElasticity", "E": 20.0, "nu": 0.3}],

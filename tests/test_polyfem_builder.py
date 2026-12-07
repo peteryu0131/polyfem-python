@@ -6,14 +6,15 @@ import sys
 import tempfile
 import unittest
 
-from polyfempy.generated_api.relationship_store import SelectionPool
+from polyfempy.generated_api.relationship_store import SelectionPool, read_builder_manifest
 from polyfempy._model_builder import BodyHandle, SelectionHandle
 from polyfempy.generated_api import generated_api
 from polyfempy.generated_api.generated_api import ModelBuilder
 
 ROOT = Path(__file__).resolve().parents[1]
 RULES = json.loads((ROOT / "generator-config/builder.json").read_text())["builder"]
-GENERATED_GROUPS = json.loads(Path(generated_api.__file__).with_name("builder_api_manifest.json").read_text())["namespaces"]
+GENERATED_MANIFEST = read_builder_manifest(generated_api)
+GENERATED_GROUPS = GENERATED_MANIFEST["namespaces"]
 
 
 def manifest_tools():
@@ -22,7 +23,9 @@ def manifest_tools():
         return importlib.import_module("generator.model_builder")
 
 
-def make_builder(api, **kwargs):
+def make_builder(api=None, **kwargs):
+    if api is None:
+        api = FakeGeneratedApi()
     return ModelBuilder(api, namespaces=GENERATED_GROUPS, **kwargs)
 
 
@@ -76,7 +79,7 @@ class ProjectApiGenerationTests(unittest.TestCase):
                 "type": "object",
                 "type_name": "Mesh",
                 "required": ["type", "mesh"],
-                "optional": ["volume_selection"],
+                "optional": ["region_code"],
             },
             {
                 "pointer": "/geometry/*/type",
@@ -88,7 +91,7 @@ class ProjectApiGenerationTests(unittest.TestCase):
                 "type": "string",
             },
             {
-                "pointer": "/geometry/*/volume_selection",
+                "pointer": "/geometry/*/region_code",
                 "type": "int",
             },
             {
@@ -100,7 +103,7 @@ class ProjectApiGenerationTests(unittest.TestCase):
                 "type": "object",
                 "type_name": "NeoHookean",
                 "required": ["type", "E", "nu"],
-                "optional": ["id"],
+                "optional": ["key"],
             },
             {
                 "pointer": "/materials/*/type",
@@ -116,7 +119,7 @@ class ProjectApiGenerationTests(unittest.TestCase):
                 "type": "float",
             },
             {
-                "pointer": "/materials/*/id",
+                "pointer": "/materials/*/key",
                 "type": "int",
             },
         ])
@@ -129,8 +132,8 @@ class ProjectApiGenerationTests(unittest.TestCase):
         relationships = [
             {
                 "namespace": "volume",
-                "producer": "geometry[*].volume_selection",
-                "consumer": "materials[*].id",
+                "producer": "geometry[*].region_code",
+                "consumer": "materials[*].key",
                 "builder_api": "body.material",
                 "status": "required",
             }
@@ -147,8 +150,8 @@ class ProjectApiGenerationTests(unittest.TestCase):
 
         self.assertIs(model.__class__, api_module.ModelBuilder)
         self.assertEqual(explicit_cfg.as_dict(), cfg.as_dict())
-        self.assertEqual(1, cfg.as_dict()["geometry"][0]["volume_selection"])
-        self.assertEqual(1, cfg.as_dict()["materials"][0]["id"])
+        self.assertEqual(1, cfg.as_dict()["geometry"][0]["region_code"])
+        self.assertEqual(1, cfg.as_dict()["materials"][0]["key"])
         self.assertNotIn("uuid", repr(cfg.as_dict()))
 
         new_model = api_module.model(relationships=relationships, namespaces=GENERATED_GROUPS)
@@ -159,11 +162,11 @@ class ProjectApiGenerationTests(unittest.TestCase):
         new_cfg = api_module.config(model=new_model)
 
         self.assertEqual(cfg.as_dict(), new_cfg.as_dict())
-        self.assertNotIn("volume_selection", mesh_descriptor.as_dict())
+        self.assertNotIn("region_code", mesh_descriptor.as_dict())
 
 
 class FakeGeneratedApi:
-    __file__: str
+    __file__ = generated_api.__file__
 
     def config(self, **kwargs):
         return dict(kwargs)
@@ -185,106 +188,6 @@ class FakeGeneratedObject:
         return dict(self._payload)
 
 
-POLYFEM_RELATIONSHIPS = [
-    {
-        "namespace": "volume",
-        "producer": "geometry[*].volume_selection",
-        "consumer": "materials[*].id",
-        "builder_api": "body.material",
-        "status": "required",
-    },
-    {
-        "namespace": "volume",
-        "producer": "geometry[*].volume_selection",
-        "consumer": "initial_conditions.velocity[*].id",
-        "builder_api": "body.velocity",
-        "status": "required",
-    },
-    {
-        "namespace": "volume",
-        "producer": "geometry[*].volume_selection",
-        "consumer": "initial_conditions.solution[*].id",
-        "builder_api": "body.solution",
-        "status": "required",
-    },
-    {
-        "namespace": "volume",
-        "producer": "geometry[*].volume_selection",
-        "consumer": "initial_conditions.acceleration[*].id",
-        "builder_api": "body.acceleration",
-        "status": "required",
-    },
-    {
-        "namespace": "volume",
-        "producer": "geometry[*].volume_selection",
-        "consumer": "space.discr_order[*].id",
-        "builder_api": "body.discr_order",
-        "status": "required",
-    },
-    {
-        "namespace": "surface",
-        "producer": "geometry[*].surface_selection",
-        "consumer": "boundary_conditions.dirichlet_boundary[*].id",
-        "builder_api": "surface.dirichlet",
-        "status": "required",
-    },
-    {
-        "namespace": "surface",
-        "producer": "geometry[*].surface_selection",
-        "consumer": "boundary_conditions.neumann_boundary[*].id",
-        "builder_api": "surface.neumann",
-        "status": "required",
-    },
-    {
-        "namespace": "surface",
-        "producer": "geometry[*].surface_selection",
-        "consumer": "boundary_conditions.normal_aligned_neumann_boundary[*].id",
-        "builder_api": "surface.normal_aligned_neumann",
-        "status": "required",
-    },
-    {
-        "namespace": "surface",
-        "producer": "geometry[*].surface_selection",
-        "consumer": "boundary_conditions.pressure_boundary[*].id",
-        "builder_api": "surface.pressure",
-        "status": "required",
-    },
-    {
-        "namespace": "surface",
-        "producer": "geometry[*].surface_selection",
-        "consumer": "boundary_conditions.pressure_cavity[*].id",
-        "builder_api": "surface.pressure_cavity",
-        "status": "required",
-    },
-    {
-        "namespace": "surface",
-        "producer": "geometry[*].surface_selection",
-        "consumer": "boundary_conditions.obstacle_displacements[*].id",
-        "builder_api": "surface.obstacle_displacement",
-        "status": "required",
-    },
-    {
-        "namespace": "point",
-        "producer": "geometry[*].point_selection",
-        "consumer": "boundary_conditions.neumann_boundary[*].id",
-        "builder_api": "point.neumann",
-        "status": "required",
-    },
-]
-POLYFEM_SELECTION_HELPER_RULES = {
-    "surface_axis": {
-        "namespace": "surface",
-        "field": "surface_selection",
-        "allowed_fields": ("id", "axis", "position"),
-    },
-    "point_box": {
-        "namespace": "point",
-        "field": "point_selection",
-        "allowed_fields": ("id", "box"),
-    },
-}
-
-
 class SelectionPoolTests(unittest.TestCase):
     def test_selection_pool_allocates_uuid_and_namespace_backend_ids(self):
         pool = SelectionPool(GENERATED_GROUPS)
@@ -302,10 +205,7 @@ class SelectionPoolTests(unittest.TestCase):
 
 class ModelBuilderTests(unittest.TestCase):
     def test_existing_geometry_rule_ids_are_reserved(self):
-        model = make_builder(
-            FakeGeneratedApi(), relationships=POLYFEM_RELATIONSHIPS,
-            selection_helper_rules=POLYFEM_SELECTION_HELPER_RULES,
-        )
+        model = make_builder()
         model.mesh(
             mesh="tagged.msh",
             volume_selection=[{"id": 4, "axis": 1, "position": 0}],
@@ -318,10 +218,7 @@ class ModelBuilderTests(unittest.TestCase):
         self.assertGreater(model.geometry()[1]["surface_selection"], 8)
 
     def test_repeated_selection_does_not_duplicate_geometry_rules(self):
-        model = make_builder(
-            FakeGeneratedApi(), relationships=POLYFEM_RELATIONSHIPS,
-            selection_helper_rules=POLYFEM_SELECTION_HELPER_RULES,
-        )
+        model = make_builder()
         body = model.mesh(mesh="part.msh")
         first = body.surface_axis(axis=1, position=0)
         second = body.surface_axis(axis=1, position=0)
@@ -338,10 +235,7 @@ class ModelBuilderTests(unittest.TestCase):
     def test_bind_rejects_foreign_refs_with_a_shared_pool(self):
         pool = SelectionPool(GENERATED_GROUPS)
         models = [
-            make_builder(
-                FakeGeneratedApi(), relationships=POLYFEM_RELATIONSHIPS,
-                selection_helper_rules={}, selection_pool=pool,
-            )
+            make_builder(selection_helper_rules={}, selection_pool=pool)
             for _ in range(2)
         ]
         foreign = models[0].mesh(mesh="foreign.msh").surface_all()
@@ -357,10 +251,7 @@ class ModelBuilderTests(unittest.TestCase):
         )
 
     def test_boundary_settings_persist_and_keep_the_dictionary_api(self):
-        model = make_builder(
-            FakeGeneratedApi(), relationships=POLYFEM_RELATIONSHIPS,
-            selection_helper_rules={},
-        )
+        model = make_builder(selection_helper_rules={})
         model.mesh(mesh="part.msh").surface_all().dirichlet(value=[0, 0])
         boundary = model.boundary_conditions(rhs=[0, -1])
         self.assertIsInstance(boundary, dict)
@@ -371,10 +262,7 @@ class ModelBuilderTests(unittest.TestCase):
         self.assertEqual([0, -2], model.config()["boundary_conditions"]["rhs"])
 
     def test_config_does_not_save_one_time_boundary_settings(self):
-        model = make_builder(
-            FakeGeneratedApi(), relationships=POLYFEM_RELATIONSHIPS,
-            selection_helper_rules={},
-        )
+        model = make_builder(selection_helper_rules={})
         before = model.config()
         self.assertEqual([0, -1], model.config(rhs=[0, -1])["boundary_conditions"]["rhs"])
         self.assertEqual(before, model.config())
@@ -386,9 +274,7 @@ class ModelBuilderTests(unittest.TestCase):
             "consumer": "boundary_conditions.rhs[*].id", "builder_api": "body.rhs",
             "status": "required",
         }]
-        model = make_builder(
-            FakeGeneratedApi(), relationships=relationships, selection_helper_rules={},
-        )
+        model = make_builder(relationships=relationships, selection_helper_rules={})
         model.mesh(mesh="part.msh").rhs(value=[0, -1])
         before = model.config()
         with self.assertRaises(TypeError):
@@ -425,67 +311,9 @@ class ModelBuilderTests(unittest.TestCase):
             model.materials(),
         )
 
-    def test_model_builder_loads_selection_helpers_from_api_adjacent_manifest(self):
-
-        with tempfile.TemporaryDirectory() as tmpdir:
-            api = FakeGeneratedApi()
-            api.__file__ = str(Path(tmpdir) / "generated_api.py")
-            generated_dir = Path(tmpdir)
-            (generated_dir / "builder_api_manifest.json").write_text(
-                json.dumps({
-                    "version": 1,
-                    "model_entry": "polyfem.model",
-                    "relationships": [
-                        {
-                            "namespace": "surface",
-                            "producer": "geometry[*].surface_selection",
-                            "consumer": "boundary_conditions.dirichlet_boundary[*].id",
-                            "builder_api": "surface.dirichlet",
-                        }
-                    ],
-                }),
-                encoding="utf-8",
-            )
-            (generated_dir / "class_tree_manifest.json").write_text(
-                json.dumps([
-                    {
-                        "class_path": "Root.Geometry.Mesh.Surface_selection",
-                        "params": ["axis"],
-                    },
-                    {
-                        "class_path": "Root.Geometry.Mesh.Surface_selection.Axis",
-                        "schema_path": "geometry[*].surface_selection",
-                        "variant": "axis",
-                        "params": ["id", "axis", "position"],
-                    },
-                ]),
-                encoding="utf-8",
-            )
-
-            # Runtime reads the validated rules shipped in the builder manifest.
-            manifest_file = generated_dir / "builder_api_manifest.json"
-            manifest = json.loads(manifest_file.read_text())
-            class_tree = json.loads((generated_dir / "class_tree_manifest.json").read_text())
-            manifest["selection_rules"] = manifest_tools().selection_helper_rules_from_manifest(
-                class_tree, manifest["relationships"],
-            )
-            manifest_file.write_text(json.dumps(manifest))
-            model = make_builder(api)
-            body = model.mesh(mesh="beam.msh")
-            body.surface_axis(axis=1, position=0.5).dirichlet(value=[0, 0])
-
-        self.assertEqual(
-            {"dirichlet_boundary": [{"value": [0, 0], "id": 1}]},
-            model.boundary_conditions(),
-        )
-
     def test_body_material_uses_relationship_map_and_exports_backend_ids_only(self):
         api = FakeGeneratedApi()
-        model = make_builder(
-            api,
-            relationships=POLYFEM_RELATIONSHIPS,
-            selection_helper_rules=POLYFEM_SELECTION_HELPER_RULES,
-        )
+        model = make_builder(api)
 
         body = model.mesh(mesh="beam.msh")
         material = api.neo_hookean(E=20.0, nu=0.45)
@@ -514,7 +342,7 @@ class ModelBuilderTests(unittest.TestCase):
                 "status": "required",
             }
         ]
-        model = make_builder(FakeGeneratedApi(), relationships=relationships)
+        model = make_builder(relationships=relationships)
         body = model.mesh(mesh="beam.msh")
 
         getattr(body, "alt_material")({"type": "NeoHookean", "E": 20.0, "nu": 0.45})
@@ -525,11 +353,7 @@ class ModelBuilderTests(unittest.TestCase):
         )
 
     def test_material_binding_does_not_mutate_user_material_object(self):
-        model = make_builder(
-            FakeGeneratedApi(),
-            relationships=POLYFEM_RELATIONSHIPS,
-            selection_helper_rules=POLYFEM_SELECTION_HELPER_RULES,
-        )
+        model = make_builder()
         body = model.mesh(mesh="beam.msh")
         material = {"type": "NeoHookean", "E": 20.0, "nu": 0.45}
 
@@ -539,11 +363,7 @@ class ModelBuilderTests(unittest.TestCase):
         self.assertEqual(1, model.materials()[0]["id"])
 
     def test_material_binding_accepts_generated_object_payload(self):
-        model = make_builder(
-            FakeGeneratedApi(),
-            relationships=POLYFEM_RELATIONSHIPS,
-            selection_helper_rules=POLYFEM_SELECTION_HELPER_RULES,
-        )
+        model = make_builder()
         body = model.mesh(mesh="beam.msh")
         material = FakeGeneratedObject({"type": "NeoHookean", "E": 20.0, "nu": 0.45})
 
@@ -564,7 +384,7 @@ class ModelBuilderTests(unittest.TestCase):
                 "status": "required",
             }
         ]
-        model = make_builder(FakeGeneratedApi(), relationships=relationships)
+        model = make_builder(relationships=relationships)
         body = model.mesh(mesh="beam.msh")
 
         body.velocity({"value": [67.0, 0.0]})
@@ -577,11 +397,7 @@ class ModelBuilderTests(unittest.TestCase):
         self.assertNotIn("name", repr(model.initial_conditions()))
 
     def test_default_body_initial_condition_methods_export_volume_ids(self):
-        model = make_builder(
-            FakeGeneratedApi(),
-            relationships=POLYFEM_RELATIONSHIPS,
-            selection_helper_rules=POLYFEM_SELECTION_HELPER_RULES,
-        )
+        model = make_builder()
         body = model.mesh(mesh="beam.msh")
 
         body.solution({"value": [0.0, 0.0]})
@@ -598,11 +414,7 @@ class ModelBuilderTests(unittest.TestCase):
         )
 
     def test_default_body_discr_order_exports_space_volume_id(self):
-        model = make_builder(
-            FakeGeneratedApi(),
-            relationships=POLYFEM_RELATIONSHIPS,
-            selection_helper_rules=POLYFEM_SELECTION_HELPER_RULES,
-        )
+        model = make_builder()
         model.mesh(mesh="sphere.msh")
         wall = model.mesh(mesh="cube.msh")
 
@@ -621,11 +433,7 @@ class ModelBuilderTests(unittest.TestCase):
         )
 
     def test_explicit_volume_selection_is_reused_for_material_id(self):
-        model = make_builder(
-            FakeGeneratedApi(),
-            relationships=POLYFEM_RELATIONSHIPS,
-            selection_helper_rules=POLYFEM_SELECTION_HELPER_RULES,
-        )
+        model = make_builder()
 
         body = model.mesh(mesh="beam.msh", volume_selection=7)
         assert isinstance(body, BodyHandle)
@@ -638,11 +446,7 @@ class ModelBuilderTests(unittest.TestCase):
         self.assertEqual(8, next_body.volume_ref.backend_id)
 
     def test_surface_axis_selection_binds_boundary_conditions(self):
-        model = make_builder(
-            FakeGeneratedApi(),
-            relationships=POLYFEM_RELATIONSHIPS,
-            selection_helper_rules=POLYFEM_SELECTION_HELPER_RULES,
-        )
+        model = make_builder()
         wall = model.mesh(mesh="wall.obj")
 
         fixed = wall.surface_axis(axis=1, position=0.1025)
@@ -679,11 +483,7 @@ class ModelBuilderTests(unittest.TestCase):
         )
 
     def test_unbound_geometry_mesh_can_create_surface_selection_without_volume_id(self):
-        model = make_builder(
-            FakeGeneratedApi(),
-            relationships=POLYFEM_RELATIONSHIPS,
-            selection_helper_rules=POLYFEM_SELECTION_HELPER_RULES,
-        )
+        model = make_builder()
         wall = model.mesh(mesh="wall.obj")
 
         fixed = wall.surface_all(id=3)
@@ -706,11 +506,7 @@ class ModelBuilderTests(unittest.TestCase):
         )
 
     def test_selection_helper_can_preserve_single_object_shape(self):
-        model = make_builder(
-            FakeGeneratedApi(),
-            relationships=POLYFEM_RELATIONSHIPS,
-            selection_helper_rules=POLYFEM_SELECTION_HELPER_RULES,
-        )
+        model = make_builder()
         wall = model.mesh(mesh="wall.obj")
 
         fixed = wall.surface_axis(
@@ -742,11 +538,7 @@ class ModelBuilderTests(unittest.TestCase):
         )
 
     def test_matching_surface_helpers_on_different_meshes_bind_independently(self):
-        model = make_builder(
-            FakeGeneratedApi(),
-            relationships=POLYFEM_RELATIONSHIPS,
-            selection_helper_rules=POLYFEM_SELECTION_HELPER_RULES,
-        )
+        model = make_builder()
         ball = model.mesh(mesh="ball.obj")
         wall = model.mesh(mesh="wall.obj")
 
@@ -780,11 +572,7 @@ class ModelBuilderTests(unittest.TestCase):
         )
 
     def test_point_selection_uses_same_boundary_id_pool_as_surface_selection(self):
-        model = make_builder(
-            FakeGeneratedApi(),
-            relationships=POLYFEM_RELATIONSHIPS,
-            selection_helper_rules=POLYFEM_SELECTION_HELPER_RULES,
-        )
+        model = make_builder()
         body = model.mesh(mesh="body.obj")
 
         side = body.surface_axis(axis=1, position=0.5)
@@ -842,7 +630,7 @@ class ModelBuilderTests(unittest.TestCase):
             },
         ]
         selection_helper_rules = manifest_tools().selection_helper_rules_from_manifest(
-            manifest, POLYFEM_RELATIONSHIPS
+            manifest, GENERATED_MANIFEST["relationships"]
         )
         self.assertEqual(
             "Root.Geometry.Mesh.Surface_selection.Ring",
@@ -852,11 +640,7 @@ class ModelBuilderTests(unittest.TestCase):
             "Root.Geometry.Mesh.Point_selection.List.Ring",
             selection_helper_rules["point_ring"]["class_path"],
         )
-        model = make_builder(
-            FakeGeneratedApi(),
-            relationships=POLYFEM_RELATIONSHIPS,
-            selection_helper_rules=selection_helper_rules,
-        )
+        model = make_builder(selection_helper_rules=selection_helper_rules)
         body = model.mesh(mesh="body.obj")
 
         surface = getattr(body, "surface_ring")(radius=0.01)
@@ -965,11 +749,7 @@ class ModelBuilderTests(unittest.TestCase):
 
     def test_model_config_collects_builder_sections_and_rhs(self):
         api = FakeGeneratedApi()
-        model = make_builder(
-            api,
-            relationships=POLYFEM_RELATIONSHIPS,
-            selection_helper_rules=POLYFEM_SELECTION_HELPER_RULES,
-        )
+        model = make_builder(api)
         body = model.mesh(mesh="beam.msh")
         body.material(api.neo_hookean(E=20.0, nu=0.45))
         body.velocity({"value": [67.0, 0.0]})
@@ -1016,21 +796,13 @@ class ModelBuilderTests(unittest.TestCase):
     def test_body_mesh_matches_model_mesh_without_mutating_descriptor(self):
         api = FakeGeneratedApi()
 
-        direct_model = make_builder(
-            api,
-            relationships=POLYFEM_RELATIONSHIPS,
-            selection_helper_rules=POLYFEM_SELECTION_HELPER_RULES,
-        )
+        direct_model = make_builder(api)
         direct_body = direct_model.mesh(mesh="beam.msh")
         direct_body.material(api.neo_hookean(E=20.0, nu=0.45))
         direct_body.surface_axis(axis=1, position=0.5).dirichlet(value=[0, 0])
         direct_cfg = direct_model.config(rhs=[0, 0])
 
-        descriptor_model = make_builder(
-            api,
-            relationships=POLYFEM_RELATIONSHIPS,
-            selection_helper_rules=POLYFEM_SELECTION_HELPER_RULES,
-        )
+        descriptor_model = make_builder(api)
         mesh_descriptor = api.mesh(mesh="beam.msh")
         body = descriptor_model.body()
         body.mesh(mesh_descriptor)
@@ -1043,11 +815,7 @@ class ModelBuilderTests(unittest.TestCase):
         self.assertEqual({"mesh": "beam.msh"}, mesh_descriptor)
 
     def test_body_requires_mesh_before_body_or_surface_bindings(self):
-        model = make_builder(
-            FakeGeneratedApi(),
-            relationships=POLYFEM_RELATIONSHIPS,
-            selection_helper_rules=POLYFEM_SELECTION_HELPER_RULES,
-        )
+        model = make_builder()
         body = model.body()
 
         with self.assertRaisesRegex(ValueError, "body.mesh"):
@@ -1057,11 +825,7 @@ class ModelBuilderTests(unittest.TestCase):
 
     def test_model_config_preserves_explicit_solver(self):
         explicit_solver = {"linear": {"solver": "custom"}}
-        model = make_builder(
-            FakeGeneratedApi(),
-            relationships=POLYFEM_RELATIONSHIPS,
-            selection_helper_rules=POLYFEM_SELECTION_HELPER_RULES,
-        )
+        model = make_builder()
 
         cfg = model.config(solver=explicit_solver)
 
@@ -1069,11 +833,7 @@ class ModelBuilderTests(unittest.TestCase):
 
     def test_model_config_preserves_explicit_output(self):
         explicit_output = {"json": "custom.json"}
-        model = make_builder(
-            FakeGeneratedApi(),
-            relationships=POLYFEM_RELATIONSHIPS,
-            selection_helper_rules=POLYFEM_SELECTION_HELPER_RULES,
-        )
+        model = make_builder()
 
         cfg = model.config(output=explicit_output)
 
@@ -1089,10 +849,7 @@ class ModelBuilderTests(unittest.TestCase):
                 "status": "required",
             }
         ]
-        model = make_builder(
-            FakeGeneratedApi(),
-            relationships=relationships,
-        )
+        model = make_builder(relationships=relationships)
         body = model.mesh(mesh="beam.msh")
 
         getattr(body, "constraint")({"value": "fixed"})
@@ -1113,7 +870,7 @@ class ModelBuilderTests(unittest.TestCase):
                 "status": "required",
             }
         ]
-        model = make_builder(FakeGeneratedApi(), relationships=relationships)
+        model = make_builder(relationships=relationships)
         body = model.mesh(mesh="beam.msh")
 
         with self.assertRaisesRegex(AttributeError, "material"):

@@ -8,8 +8,13 @@ import pytest
 
 
 @pytest.mark.parametrize("array_mesh", [False, True])
-@pytest.mark.parametrize("log_level,expected", [(4, 4), ("off", 6)])
-def test_solve_respects_log_level_for_both_mesh_inputs(monkeypatch, array_mesh, log_level, expected):
+@pytest.mark.parametrize("output,expected", [
+    (None, 2),
+    ({"log": {}}, 1),
+    ({"log": {"level": 4}}, 4),
+    ({"log": {"level": "off"}}, 6),
+])
+def test_solve_respects_log_level_for_both_mesh_inputs(monkeypatch, array_mesh, output, expected):
     from polyfempy import solve
     from polyfempy.runtime import _solve_backend as backend
 
@@ -30,7 +35,7 @@ def test_solve_respects_log_level_for_both_mesh_inputs(monkeypatch, array_mesh, 
             return {"_result_bundle": True, "sol": np.zeros((6, 1))}
 
     monkeypatch.setattr(backend, "build_solver", FakeSolver)
-    config: dict[str, Any] = {"output": {"log": {"level": log_level}}}
+    config: dict[str, Any] = {} if output is None else {"output": output}
     if array_mesh:
         solve([[0, 0], [1, 0], [0, 1]], [[0, 1, 2]], cfg=config)
     else:
@@ -38,7 +43,7 @@ def test_solve_respects_log_level_for_both_mesh_inputs(monkeypatch, array_mesh, 
         solve(cfg=config)
 
     assert calls["mesh"] == ("array" if array_mesh else "file")
-    assert calls["settings"]["output"]["log"]["level"] == log_level
+    assert calls["settings"].get("output") == output
     assert calls["log_level"] == expected
 
 

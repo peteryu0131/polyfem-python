@@ -11,11 +11,15 @@ import copy
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Optional, overload
+from typing import Any, Dict, Optional
 
 import numpy as np
 
 from . import tensor as T
+
+
+# Older array inputs need one geometry entry to satisfy the root schema.
+ARRAY_MESH_PLACEHOLDER = {"type": "ground", "height": 0.0, "enabled": True, "is_obstacle": False}
 
 
 class NoMeshSourceError(ValueError):
@@ -64,143 +68,14 @@ def generated_payload_from_config(cfg: Any) -> Dict[str, Any]:
     return payload
 
 
-def prepare_generated_backend_payload(
-    payload: Dict[str, Any],
-    *,
-    root_path: str | None = None,
-) -> Dict[str, Any]:
-    """Prepare a generated ``Root.as_dict()`` payload for the backend."""
-    from ..generated_api.generated_class import apply_backend_export
-
-    backend = copy.deepcopy(payload)
-    resolved_root_path = root_path or backend.get("root_path")
-    if resolved_root_path and not backend.get("common"):
-        _resolve_geometry_mesh_paths_in_place(backend, str(resolved_root_path))
-        _resolve_collision_mesh_paths_in_place(backend, str(resolved_root_path))
-    _normalize_nonlinear_tolerance_names(backend)
-    apply_backend_export(backend)
-    return clean_json_for_cpp(backend)
-
-
-def _normalize_nonlinear_tolerance_names(payload: Dict[str, Any]) -> None:
-    """Accept the old f_delta name; an explicit f_delta_tol takes precedence."""
-    solver = payload.get("solver")
-    if not isinstance(solver, dict):
-        return
-    for settings in (solver, solver.get("augmented_lagrangian")):
-        if not isinstance(settings, dict):
-            continue
-        nonlinear = settings.get("nonlinear")
-        if not isinstance(nonlinear, dict):
-            continue
-        advanced = nonlinear.get("advanced")
-        if isinstance(advanced, dict):
-            _rename_key(advanced, "f_delta", "f_delta_tol")
-
-
-def _rename_key(payload: Dict[str, Any], old: str, new: str) -> None:
-    if old in payload and new not in payload:
-        payload[new] = payload.pop(old)
-    else:
-        payload.pop(old, None)
-
-
-def _resolve_geometry_mesh_paths_in_place(payload: Dict[str, Any], root_path: str) -> None:
-    geometry = payload.get("geometry")
-    if not isinstance(geometry, list):
-        return
-
-    root = Path(root_path).resolve()
-    root_dir = root if root.is_dir() else root.parent
-    for entry in geometry:
-        if not isinstance(entry, dict):
-            continue
-
-        _resolve_geometry_selection_files_in_place(entry, root_path)
-
-        mesh_path = entry.get("mesh")
-        if not isinstance(mesh_path, str) or not mesh_path.strip():
-            continue
-
-        mesh_file = Path(mesh_path)
-        if mesh_file.is_absolute():
-            continue
-
-        direct = root_dir / mesh_file
-        if direct.exists():
-            entry["mesh"] = str(direct)
-            continue
-
-        if mesh_path == mesh_file.name:
-            sibling = root_dir.parent / "meshes" / mesh_file.name
-            if sibling.is_file():
-                entry["mesh"] = str(sibling)
-
-
-def _resolve_geometry_selection_files_in_place(entry: Dict[str, Any], root_path: str) -> None:
-    for key in ("volume_selection", "surface_selection", "point_selection"):
-        selection = entry.get(key)
-        if isinstance(selection, str) and selection.strip():
-            entry[key] = _resolve_existing_path_from_root(root_path, selection)
-        else:
-            _resolve_selection_file_paths_in_place(selection, root_path)
-
-
-def _resolve_selection_file_paths_in_place(selection: Any, root_path: str) -> None:
-    if isinstance(selection, list):
-        for item in selection:
-            _resolve_selection_file_paths_in_place(item, root_path)
-        return
-
-    if not isinstance(selection, dict):
-        return
-
-    file_path = selection.get("file")
-    if isinstance(file_path, str) and file_path.strip():
-        selection["file"] = _resolve_existing_path_from_root(root_path, file_path)
-
-
-def _resolve_existing_path_from_root(root_path: str, path_value: str) -> str:
-    path = Path(path_value)
-    if path.is_absolute():
-        return path_value
-
-    root = Path(root_path).resolve()
-    root_dir = root if root.is_dir() else root.parent
-    resolved = root_dir / path
-    if resolved.exists():
-        return str(resolved)
-    return path_value
-
-
-def _resolve_collision_mesh_paths_in_place(payload: Dict[str, Any], root_path: str) -> None:
-    contact = payload.get("contact")
-    if not isinstance(contact, dict):
-        return
-
-    collision_mesh = contact.get("collision_mesh")
-    if not isinstance(collision_mesh, dict):
-        return
-
-    for key in ("mesh", "linear_map"):
-        value = collision_mesh.get(key)
-        if isinstance(value, str) and value.strip():
-            collision_mesh[key] = _resolve_existing_path_from_root(root_path, value)
-
-
 def cfg_array_mesh_payload(cfg: Any) -> Optional[Dict[str, Any]]:
     if isinstance(cfg, dict):
         payload = cfg.get("_mesh_array_mode")
         if isinstance(payload, dict):
             return payload
         extras = cfg.get("extras")
-        if isinstance(extras, dict):
-            payload = extras.get("_mesh_array_mode")
-            if isinstance(payload, dict):
-                return payload
-        return None
-
-    extras = getattr(cfg, "extras", None)
+    else:
+        extras = getattr(cfg, "extras", None)
     if isinstance(extras, dict):
         payload = extras.get("_mesh_array_mode")
         if isinstance(payload, dict):
@@ -303,7 +178,7 @@ def _promote_materials_to_list(payload: Dict[str, Any], *, infer_type_from_pde: 
         return
     if infer_type_from_pde and "type" not in materials:
         pde = payload.get("pde", "LinearElasticity")
-        materials["type"] = "Laplacian" if pde == "Poisson" else "LinearElasticity"
+        materials = {**materials, "type": "Laplacian" if pde == "Poisson" else "LinearElasticity"}
     payload["materials"] = [materials]
 
 
@@ -396,44 +271,6 @@ def choose_mesh_source(
     )
 
 
-@overload
-def clean_json_for_cpp(obj: Dict[str, Any]) -> Dict[str, Any]: ...
-
-
-@overload
-def clean_json_for_cpp(obj: Any) -> Any: ...
-
-
-def clean_json_for_cpp(obj: Any) -> Any:
-    if isinstance(obj, dict):
-        cleaned = {}
-        for key, value in obj.items():
-            cleaned_value = clean_json_for_cpp(value)
-            if cleaned_value is not None:
-                cleaned[key] = cleaned_value
-        return cleaned
-    if isinstance(obj, list):
-        cleaned_items = []
-        for item in obj:
-            cleaned_item = clean_json_for_cpp(item)
-            if cleaned_item is not None:
-                cleaned_items.append(cleaned_item)
-        return cleaned_items
-    return obj
-
-
-def process_json_config(full_json: Dict[str, Any]) -> Dict[str, Any]:
-    processed = copy.deepcopy(full_json)
-    processed.pop("extras", None)
-    processed.pop("_mesh_array_mode", None)
-
-    root_path = processed.get("root_path")
-    # A common file can supply its own resource root. Let the backend resolve it first.
-    if root_path and not processed.get("common"):
-        _resolve_geometry_mesh_paths_in_place(processed, str(root_path))
-    return processed
-
-
 def _strip_guided_array_placeholders(settings: Dict[str, Any]) -> None:
     geometry = settings.get("geometry")
     if not isinstance(geometry, list):
@@ -449,67 +286,15 @@ def _strip_guided_array_placeholders(settings: Dict[str, Any]) -> None:
         settings.pop("geometry", None)
 
 
-def build_canonical_solver_settings(
-    cfg: Any,
-    *,
-    full_json: Optional[Dict[str, Any]],
-    mesh_source: MeshSource,
-) -> Dict[str, Any]:
-    """Build backend JSON/settings after config and mesh source are known."""
-    if mesh_source.mode == "json":
-        if full_json is None:
-            raise ValueError("JSON mesh mode requires full_json settings")
-        settings = process_json_config(full_json)
-        _normalize_nonlinear_tolerance_names(settings)
-        if settings.get("common"):
-            # JSON Merge Patch uses null to remove a key inherited from the common file.
-            return settings
-        return clean_json_for_cpp(settings)
-
-    settings = _payload_dict_or_raise(cfg, context="building array-mode backend settings")
-
+def _array_settings_payload(cfg: dict, mesh_source: MeshSource) -> dict:
+    """Supply the geometry and material shapes required for an array mesh."""
+    settings = dict(cfg)
     if mesh_source.mode == "guided_array":
         _strip_guided_array_placeholders(settings)
-
-    settings.pop("extras", None)
-    settings.pop("_mesh_array_mode", None)
-
     if "geometry" not in settings:
-        settings["geometry"] = [
-            {"type": "ground", "height": 0.0, "enabled": True, "is_obstacle": False}
-        ]
-
+        settings["geometry"] = [ARRAY_MESH_PLACEHOLDER.copy()]
     _promote_materials_to_list(settings, infer_type_from_pde=True)
-    _normalize_nonlinear_tolerance_names(settings)
-    return clean_json_for_cpp(settings)
-
-
-def _prepare_generated_canonical_solve_input(
-    *,
-    vertices: Any,
-    cells: Any,
-    cfg: Any,
-    dtype: Any = None,
-) -> CanonicalSolveInput:
-    payload = generated_payload_from_config(cfg)
-    mesh_source = choose_mesh_source(
-        vertices,
-        cells,
-        payload,
-        dtype=dtype,
-        cfg=cfg,
-    )
-    backend_settings = prepare_generated_backend_payload(payload)
-    return CanonicalSolveInput(
-        config=cfg,
-        full_json=payload,
-        mesh_source=mesh_source,
-        backend_settings=backend_settings,
-        metadata={
-            "mesh_source": mesh_source.mode,
-            "config_source": "generated",
-        },
-    )
+    return settings
 
 
 def prepare_canonical_solve_input(
@@ -520,32 +305,30 @@ def prepare_canonical_solve_input(
     dtype: Any = None,
 ) -> CanonicalSolveInput:
     """Normalize config, resolve mesh source, and build backend settings once."""
-    if is_generated_config(cfg):
-        return _prepare_generated_canonical_solve_input(
-            vertices=vertices,
-            cells=cells,
-            cfg=cfg,
-            dtype=dtype,
-        )
+    from ..generated_api.generated_class import export_backend_settings
 
-    config = normalize_config(cfg)
-    full_json = build_full_json(config)
-    mesh_source = choose_mesh_source(
-        vertices,
-        cells,
-        full_json,
-        dtype=dtype,
-        cfg=config,
-    )
-    backend_settings = build_canonical_solver_settings(
-        config,
-        full_json=full_json,
-        mesh_source=mesh_source,
-    )
+    payload = generated_payload_from_config(cfg) if is_generated_config(cfg) else None
+    if payload is not None:
+        full_json = payload
+    else:
+        cfg = normalize_config(cfg)
+        full_json = build_full_json(cfg)
+    mesh_source = choose_mesh_source(vertices, cells, full_json, dtype=dtype, cfg=cfg)
+    metadata = {"mesh_source": mesh_source.mode}
+    if payload is not None:
+        profile = "generated"
+        metadata["config_source"] = "generated"
+    elif mesh_source.mode == "json":
+        assert full_json is not None  # choose_mesh_source requires it for file meshes.
+        payload = full_json
+        profile = "raw"
+    else:
+        payload = _array_settings_payload(cfg, mesh_source)
+        profile = "array"
     return CanonicalSolveInput(
-        config=config,
+        config=cfg,
         full_json=full_json,
         mesh_source=mesh_source,
-        backend_settings=backend_settings,
-        metadata={"mesh_source": mesh_source.mode},
+        backend_settings=export_backend_settings(payload, profile=profile),
+        metadata=metadata,
     )

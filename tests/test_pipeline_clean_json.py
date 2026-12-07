@@ -1,12 +1,4 @@
-"""Unit tests for JSON normalization helpers in `_solve_contract`.
-
-Covers:
-    - clean_json_for_cpp:    recursively drop None leaves from dicts and lists
-    - process_json_config:   preserve common-file references and backend output keys,
-                             resolve relative mesh paths via `root_path`
-
-These tests never touch the C++ backend. They only exercise pure Python stages.
-"""
+"""Tests for nulls, inherited settings and file paths in the generated backend writer."""
 
 from __future__ import annotations
 
@@ -20,10 +12,7 @@ _REPO = Path(__file__).resolve().parents[1]
 if str(_REPO / "python") not in sys.path:
     sys.path.insert(0, str(_REPO / "python"))
 
-from polyfempy.runtime._solve_contract import (  # noqa: E402
-    clean_json_for_cpp,
-    process_json_config,
-)
+from polyfempy.generated_api.generated_class import _without_nulls, export_backend_settings  # noqa: E402
 
 
 def _canonical_path_text(path: Path) -> str:
@@ -33,41 +22,41 @@ def _canonical_path_text(path: Path) -> str:
 class CleanJsonForCppTests(unittest.TestCase):
     def test_drops_top_level_none_values(self):
         self.assertEqual(
-            clean_json_for_cpp({"a": 1, "b": None, "c": 2}),
+            export_backend_settings({"a": 1, "b": None, "c": 2}),
             {"a": 1, "c": 2},
         )
 
     def test_drops_nested_dict_none_leaves(self):
         self.assertEqual(
-            clean_json_for_cpp({"outer": {"x": None, "y": 2}}),
+            export_backend_settings({"outer": {"x": None, "y": 2}}),
             {"outer": {"y": 2}},
         )
 
     def test_drops_none_items_from_lists(self):
         self.assertEqual(
-            clean_json_for_cpp({"items": [None, 1, None, 2]}),
+            export_backend_settings({"items": [None, 1, None, 2]}),
             {"items": [1, 2]},
         )
 
     def test_keeps_empty_dicts_and_lists(self):
-        # clean_json_for_cpp only drops *None* leaves. An empty dict / list
+        # The generated profile only drops *None* leaves. An empty dict / list
         # is a legitimate value and must be preserved, otherwise solver blocks
         # like "boundary_conditions": {} could vanish.
         self.assertEqual(
-            clean_json_for_cpp({"empty_dict": {}, "empty_list": [], "real": None}),
+            export_backend_settings({"empty_dict": {}, "empty_list": [], "real": None}),
             {"empty_dict": {}, "empty_list": []},
         )
 
     def test_preserves_zero_and_false_and_empty_string(self):
         self.assertEqual(
-            clean_json_for_cpp({"zero": 0, "flag": False, "text": "", "skip": None}),
+            export_backend_settings({"zero": 0, "flag": False, "text": "", "skip": None}),
             {"zero": 0, "flag": False, "text": ""},
         )
 
     def test_does_not_mutate_input(self):
         original = {"a": 1, "b": None, "nested": {"x": None}}
         snapshot = copy.deepcopy(original)
-        clean_json_for_cpp(original)
+        export_backend_settings(original)
         self.assertEqual(original, snapshot)
 
     def test_cleans_list_items_once(self):
@@ -84,13 +73,13 @@ class CleanJsonForCppTests(unittest.TestCase):
 
         item = OneShotDict({"keep": 1})
 
-        self.assertEqual(clean_json_for_cpp([item]), [{"keep": 1}])
+        self.assertEqual(_without_nulls([item]), [{"keep": 1}])
         self.assertEqual(item.items_calls, 1)
 
     def test_passes_through_scalars(self):
         for v in (1, 1.5, "text", True, False, 0):
             with self.subTest(value=v):
-                self.assertEqual(clean_json_for_cpp(v), v)
+                self.assertEqual(_without_nulls(v), v)
 
 
 class ProcessJsonConfigTests(unittest.TestCase):
@@ -105,11 +94,11 @@ class ProcessJsonConfigTests(unittest.TestCase):
         }
 
     def test_keeps_common_reference_for_native_merge(self):
-        processed = process_json_config({**self._base(), "common": "shared/common.json"})
+        processed = export_backend_settings({**self._base(), "common": "shared/common.json"}, profile="raw")
         self.assertEqual(processed["common"], "shared/common.json")
 
     def test_keeps_backend_output_keys(self):
-        processed = process_json_config(self._base())
+        processed = export_backend_settings(self._base(), profile="raw")
         self.assertIn("output", processed)
         self.assertEqual(processed["output"].get("directory"), "out")
         self.assertTrue(processed["output"].get("json"))
@@ -123,21 +112,21 @@ class ProcessJsonConfigTests(unittest.TestCase):
             }
         )
 
-        processed = process_json_config(payload)
+        processed = export_backend_settings(payload, profile="raw")
 
         self.assertEqual(processed["output"], payload["output"])
 
     def test_does_not_mutate_input(self):
         original = self._base()
         snapshot = copy.deepcopy(original)
-        process_json_config(original)
+        export_backend_settings(original, profile="raw")
         self.assertEqual(original, snapshot)
 
     def test_leaves_absolute_mesh_paths_untouched(self):
         d = self._base()
         d["geometry"] = [{"mesh": "/abs/path/to/mesh.msh"}]
         d["root_path"] = "/tmp/cfg.json"
-        processed = process_json_config(d)
+        processed = export_backend_settings(d, profile="raw")
         self.assertEqual(processed["geometry"][0]["mesh"], "/abs/path/to/mesh.msh")
 
     def test_resolves_relative_mesh_against_root_path_dir(self):
@@ -150,7 +139,7 @@ class ProcessJsonConfigTests(unittest.TestCase):
             d["geometry"] = [{"mesh": "beam.msh"}]
             d["root_path"] = str(cfg_dir / "config.json")
 
-            processed = process_json_config(d)
+            processed = export_backend_settings(d, profile="raw")
             self.assertEqual(
                 processed["geometry"][0]["mesh"],
                 _canonical_path_text(mesh_file),
@@ -170,7 +159,7 @@ class ProcessJsonConfigTests(unittest.TestCase):
             d["geometry"] = [{"mesh": "beam.msh"}]
             d["root_path"] = str(case_dir / "config.json")
 
-            processed = process_json_config(d)
+            processed = export_backend_settings(d, profile="raw")
             # Not under case_dir directly, so falls back to ../meshes/beam.msh.
             self.assertEqual(
                 processed["geometry"][0]["mesh"],
@@ -181,7 +170,7 @@ class ProcessJsonConfigTests(unittest.TestCase):
         d = self._base()
         d["geometry"] = [{"mesh": "does_not_exist.msh"}]
         d["root_path"] = "/tmp/nonexistent_dir/config.json"
-        processed = process_json_config(d)
+        processed = export_backend_settings(d, profile="raw")
         # When the file cannot be located, the original mesh string is kept
         # (the C++ solver will raise its own error later if that's wrong).
         self.assertEqual(processed["geometry"][0]["mesh"], "does_not_exist.msh")
@@ -196,14 +185,14 @@ class ProcessJsonConfigTests(unittest.TestCase):
             for requested in ("variantB/beam.msh", "./beam.msh"):
                 with self.subTest(requested=requested):
                     cfg = {"root_path": str(case), "geometry": [{"mesh": requested}]}
-                    self.assertEqual(process_json_config(cfg)["geometry"][0]["mesh"], requested)
+                    self.assertEqual(export_backend_settings(cfg, profile="raw")["geometry"][0]["mesh"], requested)
 
     def test_handles_geometry_entries_that_are_not_dicts(self):
         d = self._base()
         # Non-dict entries should be ignored gracefully rather than crashing.
         d["geometry"] = ["not-a-dict", {"mesh": "beam.msh"}]
         d["root_path"] = "/tmp/cfg.json"
-        processed = process_json_config(d)
+        processed = export_backend_settings(d, profile="raw")
         self.assertEqual(processed["geometry"][0], "not-a-dict")
 
 

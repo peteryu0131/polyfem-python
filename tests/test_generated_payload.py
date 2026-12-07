@@ -17,10 +17,10 @@ _REPO = Path(__file__).resolve().parents[1]
 if str(_REPO / "python") not in sys.path:
     sys.path.insert(0, str(_REPO / "python"))
 
+from polyfempy.generated_api.generated_class import export_backend_settings  # noqa: E402
 from polyfempy.runtime._solve_contract import (  # noqa: E402
     generated_payload_from_config,
     prepare_canonical_solve_input,
-    prepare_generated_backend_payload,
 )
 
 
@@ -67,7 +67,7 @@ class GeneratedPayloadTests(unittest.TestCase):
         }
         snapshot = copy.deepcopy(payload)
 
-        prepared = prepare_generated_backend_payload(payload)
+        prepared = export_backend_settings(payload)
 
         self.assertEqual(payload, snapshot)
         self.assertNotIn("unused", prepared["geometry"][0])
@@ -85,7 +85,7 @@ class GeneratedPayloadTests(unittest.TestCase):
             },
         }
 
-        prepared = prepare_generated_backend_payload(payload)
+        prepared = export_backend_settings(payload)
 
         self.assertEqual(prepared["output"], payload["output"])
 
@@ -96,7 +96,7 @@ class GeneratedPayloadTests(unittest.TestCase):
             ]
         }
 
-        prepared = prepare_generated_backend_payload(payload)
+        prepared = export_backend_settings(payload)
 
         self.assertEqual(
             {"type": "NeoHookean", "E": 10000.0, "nu": 0.4, "rho": 1000.0},
@@ -110,7 +110,7 @@ class GeneratedPayloadTests(unittest.TestCase):
             ]
         }
 
-        prepared = prepare_generated_backend_payload(payload)
+        prepared = export_backend_settings(payload)
 
         self.assertEqual(payload["materials"], prepared["materials"])
 
@@ -127,7 +127,7 @@ class GeneratedPayloadTests(unittest.TestCase):
                 "materials": [{"type": "LinearElasticity", "E": 20.0, "nu": 0.3}],
             }
 
-            prepared = prepare_generated_backend_payload(payload)
+            prepared = export_backend_settings(payload)
 
         self.assertEqual(
             prepared["geometry"][0]["mesh"],
@@ -154,7 +154,7 @@ class GeneratedPayloadTests(unittest.TestCase):
                 ],
             }
 
-            prepared = prepare_generated_backend_payload(payload)
+            prepared = export_backend_settings(payload)
 
         self.assertEqual(
             prepared["geometry"][0]["volume_selection"]["file"],
@@ -184,7 +184,7 @@ class GeneratedPayloadTests(unittest.TestCase):
                 },
             }
 
-            prepared = prepare_generated_backend_payload(payload)
+            prepared = export_backend_settings(payload)
 
         self.assertEqual(
             prepared["contact"]["collision_mesh"]["mesh"],
@@ -210,7 +210,7 @@ class GeneratedPayloadTests(unittest.TestCase):
             ],
         }
 
-        prepared = prepare_generated_backend_payload(payload)
+        prepared = export_backend_settings(payload)
 
         self.assertEqual(0.04, prepared["geometry"][0]["transformation"]["scale"])
         self.assertNotIn("translation", prepared["geometry"][0]["transformation"])
@@ -233,7 +233,7 @@ class GeneratedPayloadTests(unittest.TestCase):
             }
         }
 
-        prepared = prepare_generated_backend_payload(payload)
+        prepared = export_backend_settings(payload)
 
         self.assertEqual({"lump_mass_matrix": True}, prepared["solver"]["advanced"])
 
@@ -273,7 +273,7 @@ class GeneratedPayloadTests(unittest.TestCase):
             }
         }
 
-        prepared = prepare_generated_backend_payload(payload)
+        prepared = export_backend_settings(payload)
         nonlinear = prepared["solver"]["nonlinear"]
 
         self.assertEqual(1e-12, nonlinear["x_delta_tol"])
@@ -296,7 +296,7 @@ class GeneratedPayloadTests(unittest.TestCase):
                 payload = {"solver": {"augmented_lagrangian": solver} if augmented else solver}
                 snapshot = copy.deepcopy(payload)
 
-                prepared = prepare_generated_backend_payload(payload)["solver"]
+                prepared = export_backend_settings(payload)["solver"]
                 if augmented:
                     prepared = prepared["augmented_lagrangian"]
 
@@ -310,7 +310,7 @@ class GeneratedPayloadTests(unittest.TestCase):
                     "f_delta": 1e-5, "f_delta_tol": value, "track_info": True,
                 }}}}
 
-                advanced = prepare_generated_backend_payload(payload)["solver"]["nonlinear"]["advanced"]
+                advanced = export_backend_settings(payload)["solver"]["nonlinear"]["advanced"]
 
                 expected = {"track_info": True, "f_delta_tol": value}
                 if value == 0:
@@ -322,7 +322,7 @@ class GeneratedPayloadTests(unittest.TestCase):
             with self.subTest(key=key):
                 payload = {"solver": {"nonlinear": {"advanced": {key: 0.0}}}}
 
-                prepared = prepare_generated_backend_payload(payload)
+                prepared = export_backend_settings(payload)
 
                 self.assertNotIn("advanced", prepared["solver"]["nonlinear"])
 
