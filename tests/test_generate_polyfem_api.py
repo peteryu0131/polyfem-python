@@ -14,8 +14,10 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT_PATH = ROOT / "tools" / "generate_polyfem_api.py"
 GENERATOR_SCRIPT = ROOT / "python-from-jse" / "tools" / "generate_with_overrides.py"
+OPTIMIZATION_GENERATOR = ROOT / "tools" / "generate_optimization_schema.py"
 POLYFEM_SOURCE_DIR = ROOT / "polyfem"
 POLYFEM_SCHEMA_FILE = POLYFEM_SOURCE_DIR / "json-specs" / "input-spec.json"
+OPT_SCHEMA_FILE = POLYFEM_SOURCE_DIR / "json-specs" / "opt-input-spec.json"
 GENERATED_DIR = ROOT / "polyfempy" / "generated_api"
 
 
@@ -62,11 +64,12 @@ class GeneratePolyfemApiWorkflowTests(unittest.TestCase):
                     "--model-entry",
                     "polyfem.model",
                 ],
+                [sys.executable, str(OPTIMIZATION_GENERATOR), "--schema-file", str(OPT_SCHEMA_FILE)],
             ],
             [call.args[0] for call in run_mock.call_args_list],
         )
         self.assertEqual(
-            [ROOT],
+            [ROOT, ROOT],
             [call.kwargs["cwd"] for call in run_mock.call_args_list],
         )
 
@@ -172,6 +175,7 @@ class GeneratePolyfemApiWorkflowTests(unittest.TestCase):
 
         self.assertEqual(0, result)
         resolve_mock.assert_not_called()
+        self.assertEqual(1, run_mock.call_count)
         generator_command = run_mock.call_args_list[0].args[0]
         self.assertIn(str(resolved_schema_file), generator_command)
         self.assertIn("--include-spec-dir", generator_command)
@@ -272,6 +276,13 @@ class GeneratePolyfemApiWorkflowTests(unittest.TestCase):
                 ],
                 [
                     sys.executable,
+                    str(OPTIMIZATION_GENERATOR),
+                    "--schema-file",
+                    str(OPT_SCHEMA_FILE),
+                    "--check",
+                ],
+                [
+                    sys.executable,
                     "-m",
                     "pytest",
                     "tests/test_examples_public_surface.py",
@@ -281,7 +292,7 @@ class GeneratePolyfemApiWorkflowTests(unittest.TestCase):
             [call.args[0] for call in run_mock.call_args_list],
         )
         self.assertEqual(
-            [ROOT, ROOT],
+            [ROOT, ROOT, ROOT],
             [call.kwargs["cwd"] for call in run_mock.call_args_list],
         )
         self.assertNotIn("regenerate_and_test.py", str(run_mock.call_args_list))

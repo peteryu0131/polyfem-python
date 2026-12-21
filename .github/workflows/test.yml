@@ -31,6 +31,10 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install numpy pytest
 
+      # Check the committed snapshot before generation can refresh it.
+      - name: Check optimization schema
+        run: python tools/generate_optimization_schema.py --check
+
       # polyfempy/generated_api is intentionally ignored in git, so CI must
       # regenerate it before importing the public generated API.
       - name: Generate packaged API

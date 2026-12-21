@@ -12,6 +12,7 @@ import urllib.request
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 GENERATOR_ROOT = REPO_ROOT / "python-from-jse"
+OPTIMIZATION_GENERATOR = REPO_ROOT / "tools" / "generate_optimization_schema.py"
 GENERATOR_CONFIG_DIR = REPO_ROOT / "generator-config"
 DEFAULT_POLYFEM_SOURCE_DIR = REPO_ROOT / "polyfem"
 POLYFEMPY_PACKAGE_DIR = REPO_ROOT / "polyfempy"
@@ -63,6 +64,13 @@ def workflow_steps(
             None,
         ),
     ]
+    # A standalone resolved forward schema need not have an optimization spec.
+    opt_schema = schema_file.with_name("opt-input-spec.json")
+    if schema_file.name == "input-spec.json" and opt_schema.is_file():
+        command = [sys.executable, str(OPTIMIZATION_GENERATOR), "--schema-file", str(opt_schema)]
+        if run_checks:
+            command.append("--check")
+        steps.append((command, REPO_ROOT, None))
     if run_checks:
         steps.extend([
             (

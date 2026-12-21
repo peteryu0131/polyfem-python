@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from ._optimization_schema_data import PARAMETER_MAPPINGS as _PARAMETER_MAPPINGS
+
 
 REQUIRED_BACKEND_SYMBOLS = ("DifferentiableSession",)
 
@@ -40,27 +42,13 @@ REQUIRED_INITIAL_CONDITION_OPT_SESSION_METHODS = (
     "backward_initial_condition",
 )
 
-OPT_PARAMETER_KINDS = (
-    "shape",
-    "periodic-shape",
-    "elastic",
-    "friction",
-    "damping",
-    "initial",
-    "dirichlet-boundary",
-    "dirichlet-nodes",
-    "pressure",
-)
+OPT_PARAMETER_KINDS = tuple(_PARAMETER_MAPPINGS)
 
+# Execution support for the parameter API is independent of the schema and
+# of the separate control-object entry points. New schema types default to off.
 SUPPORTED_PARAMETER_KINDS = ("shape", "elastic", "initial")
-
-UNSUPPORTED_OPT_PARAMETER_KINDS = (
-    "periodic-shape",
-    "friction",
-    "damping",
-    "dirichlet-boundary",
-    "dirichlet-nodes",
-    "pressure",
+UNSUPPORTED_OPT_PARAMETER_KINDS = tuple(
+    kind for kind in OPT_PARAMETER_KINDS if kind not in SUPPORTED_PARAMETER_KINDS
 )
 
 

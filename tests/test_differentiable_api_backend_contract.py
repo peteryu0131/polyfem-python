@@ -94,13 +94,9 @@ def test_backend_contract_includes_shape_and_elastic_material():
         "backward_initial_condition",
     )
     assert _backend.SUPPORTED_PARAMETER_KINDS == ("shape", "elastic", "initial")
-    assert _backend.UNSUPPORTED_OPT_PARAMETER_KINDS == (
-        "periodic-shape",
-        "friction",
-        "damping",
-        "dirichlet-boundary",
-        "dirichlet-nodes",
-        "pressure",
+    assert _backend.UNSUPPORTED_OPT_PARAMETER_KINDS == tuple(
+        name for name in _spec_variable_to_simulation_options()
+        if name not in _backend.SUPPORTED_PARAMETER_KINDS
     )
 
 
