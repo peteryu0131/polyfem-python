@@ -39,6 +39,19 @@ def test_material_setting_accepts_one_material_or_a_list(as_list):
     assert model.config().as_dict() == polyfem.model().config(materials=value).as_dict()
 
 
+@pytest.mark.parametrize("factory", [polyfem.neo_hookean, polyfem.linear_elasticity])
+def test_lame_parameters_survive_body_binding_and_config_round_trip(factory):
+    model = polyfem.model()
+    body = model.mesh(mesh="part.msh", volume_selection=7)
+    material = factory(lambda_=10.0, mu=5.0)
+    body.material(material)
+    payload = model.config().as_dict()
+    assert payload["materials"] == [
+        {"type": material.as_dict()["type"], "lambda": 10.0, "mu": 5.0, "id": 7}
+    ]
+    assert polyfem.config(**payload).as_dict() == payload
+
+
 @pytest.mark.parametrize("settings_first", [False, True])
 def test_global_fields_and_body_lists_survive_in_either_order(settings_first):
     model = polyfem.model()
