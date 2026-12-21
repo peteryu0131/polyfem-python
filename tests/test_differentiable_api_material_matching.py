@@ -11,7 +11,7 @@ from test_differentiable_api_material_enu import _backend, _payload
 
 def _configuration(E):
     import ast
-    path = Path(__file__).resolve().parents[1] / 'differentiable_example/samples/material_and_contact/material_matching.py'
+    path = Path(__file__).resolve().parents[1] / 'examples/differentiable_example/samples/material_and_contact/material_matching.py'
     tree = ast.parse(path.read_text())
     end = next(i for i, node in enumerate(tree.body)
                if isinstance(node, ast.FunctionDef) and node.name == 'configuration')
@@ -45,7 +45,7 @@ def test_old_backend_target_has_clear_error():
 
 def test_small_fem_material_matching_sample_and_gradient(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    path = Path(__file__).resolve().parents[1] / 'differentiable_example/samples/material_and_contact/material_matching.py'
+    path = Path(__file__).resolve().parents[1] / 'examples/differentiable_example/samples/material_and_contact/material_matching.py'
     sample = runpy.run_path(str(path))
     assert sample['x'].item() > 1.
     obj = sample['obj']

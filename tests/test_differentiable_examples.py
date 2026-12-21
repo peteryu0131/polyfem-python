@@ -1,18 +1,29 @@
 """Check current examples, not the removed legacy example directories."""
 
 import ast
+from importlib.util import find_spec
 from pathlib import Path
 
 import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+DIFF_EXAMPLES = ROOT / "examples" / "differentiable_example"
 SOURCE_DIRS = (
-    ROOT / "differentiable_example" / "samples",
-    ROOT / "differentiable_example" / "optimizations",
+    DIFF_EXAMPLES / "samples",
+    DIFF_EXAMPLES / "optimizations",
+    DIFF_EXAMPLES / "paper_example",
     ROOT / "tools" / "validation",
 )
 EXAMPLES = sorted(path for folder in SOURCE_DIRS for path in folder.rglob("*.py"))
+
+
+def test_example_module_resolves_to_the_submodule():
+    spec = find_spec("differentiable_example._scene")
+    assert spec is not None
+    assert Path(spec.origin).samefile(DIFF_EXAMPLES / "_scene.py")
+    for folder in SOURCE_DIRS:
+        assert any(folder.rglob("*.py")), folder
 
 
 @pytest.mark.parametrize("path", EXAMPLES, ids=lambda path: path.name)

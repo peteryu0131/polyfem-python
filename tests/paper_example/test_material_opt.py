@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 
-PAPER_EXAMPLE = Path(__file__).resolve().parents[2] / "differentiable_example" / "paper_example"
+PAPER_EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "differentiable_example" / "paper_example"
 
 @pytest.fixture
 def experiment(monkeypatch):

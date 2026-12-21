@@ -9,7 +9,7 @@ import torch
 from shapely.affinity import translate
 from shapely.geometry import Point, Polygon
 
-PAPER_EXAMPLE = Path(__file__).resolve().parents[2] / "differentiable_example" / "paper_example"
+PAPER_EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "differentiable_example" / "paper_example"
 
 sys.path.insert(0, str(PAPER_EXAMPLE))
 from _shape_geometry import LatticeShape, backend_vertex_order

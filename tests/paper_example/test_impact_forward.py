@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 
-PAPER_EXAMPLE = Path(__file__).resolve().parents[2] / "differentiable_example" / "paper_example"
+PAPER_EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "differentiable_example" / "paper_example"
 
 SCRIPT = PAPER_EXAMPLE / "impact_forward.py"
 

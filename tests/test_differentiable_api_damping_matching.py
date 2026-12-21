@@ -49,7 +49,7 @@ def test_damping_target_pending_graphs_and_outer_loss():
 
 
 def test_real_damping_target_gradient_and_update(tmp_path, monkeypatch):
-    samples = Path(__file__).resolve().parents[1] / 'differentiable_example/samples'
+    samples = Path(__file__).resolve().parents[1] / 'examples/differentiable_example/samples'
     monkeypatch.chdir(tmp_path)
     monkeypatch.syspath_prepend(str(samples))
     sample = runpy.run_path(str(samples / 'material_and_contact/damping_matching.py'))

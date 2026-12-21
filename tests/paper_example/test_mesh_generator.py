@@ -6,7 +6,7 @@ import meshio
 import numpy as np
 import pytest
 
-PAPER_EXAMPLE = Path(__file__).resolve().parents[2] / "differentiable_example" / "paper_example"
+PAPER_EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "differentiable_example" / "paper_example"
 
 sys.path.insert(0, str(PAPER_EXAMPLE))
 from mesh_generator.generate_triangular_lattice_core import build_microstructure, build_truss_layer, generate_mesh

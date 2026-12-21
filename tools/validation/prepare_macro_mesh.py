@@ -46,7 +46,7 @@ def prepare():
         gmsh.model.mesh.generate(2)
         gmsh.option.setNumber("Mesh.MshFileVersion", 2.2)
         gmsh.write(
-            str(root / "differentiable_example/optimizations/geometry/cmm_coarse.msh")
+            str(root / "examples/differentiable_example/optimizations/geometry/cmm_coarse.msh")
         )
     finally:
         gmsh.finalize()

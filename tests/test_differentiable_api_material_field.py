@@ -78,7 +78,7 @@ def test_material_field_invalid_inputs(fields):
 
 def test_small_fem_material_field_sample_gradient_and_update(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    path = Path(__file__).resolve().parents[1] / 'differentiable_example/samples/material_and_contact/material_field.py'
+    path = Path(__file__).resolve().parents[1] / 'examples/differentiable_example/samples/material_and_contact/material_field.py'
     sample = runpy.run_path(str(path))
     assert sample['obj'].n_elements == 2
     assert bool((sample['x'] > 1.).all())

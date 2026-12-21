@@ -33,7 +33,7 @@ def test_node_shapes_mapping_and_validation():
 
 
 def test_real_node_sample_order_and_rejections(tmp_path, monkeypatch):
-    samples = Path(__file__).resolve().parents[1] / 'differentiable_example/samples'
+    samples = Path(__file__).resolve().parents[1] / 'examples/differentiable_example/samples'
     monkeypatch.chdir(tmp_path)
     monkeypatch.syspath_prepend(str(samples))
     sample = runpy.run_path(str(samples/'boundary_controls'/'dirichlet_nodes.py'))

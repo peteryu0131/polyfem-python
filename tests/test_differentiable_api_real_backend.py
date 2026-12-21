@@ -545,7 +545,7 @@ def _initial_callable_example():
     import torch
     from polyfempy import differentiable_api as diff
 
-    sample = runpy.run_path(str(ROOT / "differentiable_example/samples/initial_conditions/initial_velocity.py"))
+    sample = runpy.run_path(str(ROOT / "examples/differentiable_example/samples/initial_conditions/initial_velocity.py"))
     config = diff.model(sample["config"]).as_dicts()[0]
     config["time"].update(dt=.04, tend=.04)
     objective = diff.objectives.position(dim=0, selection=sample["body"]).final()

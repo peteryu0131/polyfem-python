@@ -9,7 +9,7 @@ import polyfem.diff as diff
 model = polyfem.model()
 ```
 
-See the [differentiable examples](differentiable_example/README.md) for complete material and shape examples.
+See the [differentiable examples](examples/differentiable_example/README.md) for complete material and shape examples.
 
 The current work-in-progress public API direction is:
 
@@ -92,7 +92,7 @@ its `steps` also counts optimization iterations. When optimizing a higher-level
 parameter such as angle or scale, compute its mapping inside `loss(parameter)`
 on every iteration so PyTorch can differentiate the complete chain.
 
-See the [example guide](differentiable_example/README.md) for runnable scripts,
+See the [example guide](examples/differentiable_example/README.md) for runnable scripts,
 prerequisites, and the scope of each experiment.
 
 `diff.solve(state=..., parameters=...)` remains unfinished contract scaffolding;

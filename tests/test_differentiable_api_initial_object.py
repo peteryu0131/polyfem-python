@@ -136,7 +136,7 @@ def test_initial_object_invalid_inputs_and_unsupported_uniform_space():
 
 def test_small_fem_initial_velocity_sample_and_composed_gradient(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    path = Path(__file__).resolve().parents[1] / 'differentiable_example/samples/initial_conditions/initial_velocity.py'
+    path = Path(__file__).resolve().parents[1] / 'examples/differentiable_example/samples/initial_conditions/initial_velocity.py'
     sample = runpy.run_path(str(path))
     assert sample['x'].item() == pytest.approx(1.02, abs=1e-6)
     obj = sample['obj']

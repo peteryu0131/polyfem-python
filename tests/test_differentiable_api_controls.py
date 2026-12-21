@@ -3,7 +3,7 @@ import runpy
 import pytest
 import torch
 
-SAMPLES = Path(__file__).resolve().parents[1] / 'differentiable_example/samples'
+SAMPLES = Path(__file__).resolve().parents[1] / 'examples/differentiable_example/samples'
 
 
 @pytest.mark.parametrize('kind', ['damping', 'friction', 'dirichlet', 'pressure'])

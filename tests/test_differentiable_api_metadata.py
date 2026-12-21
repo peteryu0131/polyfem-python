@@ -191,7 +191,7 @@ def test_material_example_on_replacement_mesh(replacement_mesh, tmp_path, monkey
     torch = pytest.importorskip("torch")
     root = Path(__file__).resolve().parents[1]
     monkeypatch.chdir(tmp_path)
-    example = runpy.run_path(str(root / "differentiable_example/samples/material_and_contact/material_field.py"))
+    example = runpy.run_path(str(root / "examples/differentiable_example/samples/material_and_contact/material_field.py"))
     assert example["x"].is_leaf
     assert example["x"].grad.shape == example["x"].shape
     settings = diff.model(example["config"]).as_dicts()[0]

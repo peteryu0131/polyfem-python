@@ -51,7 +51,7 @@ def test_initial_target_pending_graphs_and_outer_loss():
 
 def test_real_initial_target_sample_value_gradient_and_update(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    path = Path(__file__).resolve().parents[1] / "differentiable_example/samples/initial_conditions/initial_matching.py"
+    path = Path(__file__).resolve().parents[1] / "examples/differentiable_example/samples/initial_conditions/initial_matching.py"
     sample = runpy.run_path(str(path))
     obj = sample["obj"]
     x = torch.tensor([.7, .3], dtype=torch.float64, requires_grad=True)

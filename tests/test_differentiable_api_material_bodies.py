@@ -36,7 +36,7 @@ def test_body_mapping_chain_rule_units_and_inheritance():
 def test_small_fem_body_mapping_sample(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     sample = runpy.run_path(str(Path(__file__).resolve().parents[1] /
-                               "differentiable_example/samples/material_and_contact/material_bodies.py"))
+                               "examples/differentiable_example/samples/material_and_contact/material_bodies.py"))
     x = torch.tensor([.9, 1.1], dtype=torch.float64, requires_grad=True)
     loss = sample['loss']
     loss(x).backward()
@@ -88,7 +88,7 @@ def test_body_fields_invalid_inputs(fields):
 def test_small_fem_fields_and_load_cases(tmp_path, monkeypatch, filename, size):
     monkeypatch.chdir(tmp_path)
     sample = runpy.run_path(str(Path(__file__).resolve().parents[1] /
-                               'differentiable_example/samples/material_and_contact' / filename))
+                               'examples/differentiable_example/samples/material_and_contact' / filename))
     x = torch.linspace(.9, 1.1, size, dtype=torch.float64, requires_grad=True)
     loss = sample['loss']
     loss(x).backward()
