@@ -49,7 +49,8 @@ def test_damping_target_pending_graphs_and_outer_loss():
 
 
 def test_real_damping_target_gradient_and_update(tmp_path, monkeypatch):
-    samples = Path(__file__).resolve().parents[1] / 'examples/differentiable_example/samples'
+    root = Path(__file__).resolve().parents[1]
+    samples = root / 'examples/differentiable_example/samples'
     monkeypatch.chdir(tmp_path)
     monkeypatch.syspath_prepend(str(samples))
     sample = runpy.run_path(str(samples / 'material_and_contact/damping_matching.py'))
@@ -67,7 +68,7 @@ def test_real_damping_target_gradient_and_update(tmp_path, monkeypatch):
     outer, = torch.autograd.grad(loss(x).square(), x)
     torch.testing.assert_close(outer, 2*value.detach()*gradient)
     config = diff.model(sample['config']).as_dicts()[0]
-    config['geometry'][0]['mesh'] = str(samples.parents[1] / 'differentiability-data/square.obj')
+    config['geometry'][0]['mesh'] = str(root / 'differentiability-data/square.obj')
     obj = diff.damping(config, target=config, objective=diff.objectives.target(target_state=1).final())
     def square_mesh_loss(v):
         return obj(psi=v[0], phi=v[1])

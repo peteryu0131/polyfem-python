@@ -3,7 +3,8 @@ import runpy
 import pytest
 import torch
 
-SAMPLES = Path(__file__).resolve().parents[1] / 'examples/differentiable_example/samples'
+ROOT = Path(__file__).resolve().parents[1]
+SAMPLES = ROOT / 'examples/differentiable_example/samples'
 
 
 @pytest.mark.parametrize('kind', ['damping', 'friction', 'dirichlet', 'pressure'])
@@ -108,7 +109,7 @@ def test_small_fem_transient_pressure(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(SAMPLES))
     from differentiable_example.samples.boundary_controls.pressure import build_scene
     from polyfempy import differentiable_api as diff
-    config = diff.model(build_scene(SAMPLES.parents[1] / "differentiability-data/square.obj")).as_dicts()[0]
+    config = diff.model(build_scene(ROOT / "differentiability-data/square.obj")).as_dicts()[0]
     config['time'] = {'dt': .05, 'tend': .1, 'integrator': {'type': 'BDF', 'steps': 1}}
     config['boundary_conditions']['pressure_boundary'][0].update(
         value=[0., 0., 0., 0.], time_reference=[0., .05, .1, .15])

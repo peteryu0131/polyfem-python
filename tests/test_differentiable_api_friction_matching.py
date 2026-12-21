@@ -56,7 +56,8 @@ def test_friction_target_pending_graphs_and_outer_loss():
 
 
 def test_real_friction_target_gradient_and_update(tmp_path, monkeypatch):
-    samples = Path(__file__).resolve().parents[1] / 'examples/differentiable_example/samples'
+    root = Path(__file__).resolve().parents[1]
+    samples = root / 'examples/differentiable_example/samples'
     monkeypatch.chdir(tmp_path)
     monkeypatch.syspath_prepend(str(samples))
     sample = runpy.run_path(str(samples / 'material_and_contact/friction_matching.py'))
@@ -74,7 +75,7 @@ def test_real_friction_target_gradient_and_update(tmp_path, monkeypatch):
     outer, = torch.autograd.grad(loss(x).square(), x)
     torch.testing.assert_close(outer, 2*value.detach()*gradient)
     invalid = diff.model(sample['config']).as_dicts()[0]
-    invalid['geometry'][0]['mesh'] = str(samples.parents[1] / 'differentiability-data/square.obj')
+    invalid['geometry'][0]['mesh'] = str(root / 'differentiability-data/square.obj')
     obj = diff.friction(invalid, target=invalid, objective=diff.objectives.target(target_state=1, selection=1).final())
     def square_mesh_loss(v):
         return obj(coefficient=v)
