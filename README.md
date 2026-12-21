@@ -34,8 +34,9 @@ checkouts for upstream source, generator, data, and examples:
   JSON examples, and expected test data.
 - `differentiability-data/`: optional `polyfem/differentiability-data`
   submodule for differentiable API examples and gradient regression fixtures.
-- `examples/`: `polyfem/python_data` submodule, with `classic_example/` as the
-  current generated-API example collection.
+- `examples/`: `polyfem/python_data` submodule. The `differentiable-api` branch
+  keeps classic examples in `classic_example/` and PyTorch samples, optimization
+  problems and paper examples in `differentiable_example/`.
 
 For a fresh checkout, clone with submodules:
 
@@ -92,11 +93,17 @@ its `steps` also counts optimization iterations. When optimizing a higher-level
 parameter such as angle or scale, compute its mapping inside `loss(parameter)`
 on every iteration so PyTorch can differentiate the complete chain.
 
-See the [example guide](examples/differentiable_example/README.md) for runnable scripts,
-prerequisites, and the scope of each experiment.
+See the [example guide](examples/differentiable_example/README.md) for prerequisites
+and runnable scripts. From the repository root, the original module command
+still runs the beam example from the submodule.
 
-`diff.solve(state=..., parameters=...)` remains unfinished contract scaffolding;
-use the three objective entry points above for backend-backed differentiation.
+```sh
+python -m differentiable_example.samples.material_and_contact.material_beam
+```
+
+The experimental `diff.solve(state=..., parameters=...)` interface is
+not the completed backend-backed entry point yet. Use the three objective
+entry points above for differentiation through PyTorch.
 
 ### Shared parameter preparation
 
