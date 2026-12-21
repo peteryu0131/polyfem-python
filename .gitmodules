@@ -4,14 +4,14 @@
 [submodule "examples"]
 	path = examples
 	url = https://github.com/polyfem/python_data.git
-	branch = differentiable
+	branch = differentiable-api
 [submodule "polyfem-data"]
 	path = polyfem-data
 	url = https://github.com/peteryu0131/polyfem-data.git
 [submodule "python-from-jse"]
 	path = python-from-jse
 	url = https://github.com/polyfem/python-from-jse.git
-	branch = differentiable
+	branch = differentiable-api
 [submodule "differentiability-data"]
 	path = differentiability-data
 	url = https://github.com/polyfem/differentiability-data.git
