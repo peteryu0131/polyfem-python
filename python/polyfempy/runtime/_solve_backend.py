@@ -67,14 +67,19 @@ def _array_uses_geometry_settings(settings: Dict[str, Any]) -> bool:
         return False
     if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
         raise ValueError("Array mesh geometry must be an object or a list of objects.")
-    enabled = [entry for entry in entries if entry.get("enabled", True)]
-    deformable = [entry for entry in enabled if not entry.get("is_obstacle", False)]
+    from ..generated_api.generated_class import RUNTIME_DEFAULTS
+
+    deformable = [
+        entry for entry in entries
+        if entry.get("enabled", RUNTIME_DEFAULTS["/geometry/*/enabled"])
+        and not entry.get("is_obstacle", RUNTIME_DEFAULTS["/geometry/*/is_obstacle"])
+    ]
     if len(deformable) != 1:
         raise ValueError(
             "An array mesh requires exactly one enabled deformable geometry entry. "
             "Use solve(cfg=...) to load multiple meshes from files."
         )
-    if deformable[0].get("type", "mesh") != "mesh":
+    if deformable[0].get("type", RUNTIME_DEFAULTS["/geometry/*/type"]) != "mesh":
         raise ValueError("An array mesh requires a deformable geometry entry of type 'mesh'.")
     return True
 

@@ -1,4 +1,4 @@
-#include <polyfem/mesh/MeshUtils.hpp>
+#include <polyfem/mesh/Mesh.hpp>
 #include <polyfem/mesh/mesh3D/CMesh3D.hpp>
 #include <polyfem/mesh/mesh2D/CMesh2D.hpp>
 #include "binding.hpp"

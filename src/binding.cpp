@@ -1,5 +1,3 @@
-#include <stdexcept>
-
 #include "binding_wrapper.hpp"
 
 #include "mesh/binding.hpp"

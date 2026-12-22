@@ -1,6 +1,11 @@
 {
   "required_field_hints": {"materials": "type"},
-  "runtime_defaults": ["/output/log/level"],
+  "runtime_defaults": [
+    "/output/log/level",
+    "/geometry/*/enabled",
+    "/geometry/*/is_obstacle",
+    "/geometry/*/type"
+  ],
   "settings_profiles": {
     "generated": {"resolve_files": true, "apply_export_rules": true, "omit_nulls": true},
     "raw": {"resolve_files": true, "omit_fields": ["extras", "_mesh_array_mode"], "omit_nulls": true, "keep_nulls_when": "common"},

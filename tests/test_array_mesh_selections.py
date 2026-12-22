@@ -138,6 +138,28 @@ def test_ambiguous_array_geometry_fails_before_loading_settings(monkeypatch, geo
     assert solver.calls == []
 
 
+@pytest.mark.parametrize("field,default,explicit,message", [
+    ("enabled", False, True, "exactly one"),
+    ("is_obstacle", True, False, "exactly one"),
+    ("type", "plane", "mesh", "type 'mesh'"),
+])
+def test_array_geometry_reads_generated_defaults_before_loading(monkeypatch, field, default, explicit, message):
+    from polyfempy.generated_api.generated_class import RUNTIME_DEFAULTS
+
+    solver = RecordingSolver()
+    monkeypatch.setattr(backend, "build_solver", lambda: solver)
+    monkeypatch.setitem(RUNTIME_DEFAULTS, f"/geometry/*/{field}", default)
+    geometry = {"mesh": "part.obj"}
+    with pytest.raises(ValueError, match=message):
+        solve(VERTICES, CELLS, cfg={"geometry": geometry})
+    assert solver.calls == []
+
+    geometry[field] = explicit
+    solve(VERTICES, CELLS, cfg={"geometry": geometry})
+    assert solver.calls == ["settings", "configured arrays", "solve"]
+    assert solver.settings["geometry"] == geometry
+
+
 def test_old_backend_reports_missing_array_selection_support(monkeypatch):
     class OldSolver:
         def set_settings(self, *args, **kwargs):
@@ -209,6 +231,23 @@ def test_native_solver_public_methods(tmp_path, monkeypatch, source):
     assert bundle["meta"] == {"from_bundle": True, "solution": "raw_backend_solution"}
     assert np.isfinite(bundle["sol"]).all()
     assert np.max(np.abs(bundle["sol"])) > 1e-6
+
+
+@pytest.mark.parametrize("field,default", [("enabled", False), ("is_obstacle", True), ("type", "plane")])
+def test_native_array_geometry_reads_generated_defaults(monkeypatch, field, default):
+    import polyfempy
+    from polyfempy.generated_api.generated_class import RUNTIME_DEFAULTS
+
+    if not polyfempy.cpp_backend_available():
+        pytest.skip("Checking native geometry defaults requires a native build")
+
+    monkeypatch.setitem(RUNTIME_DEFAULTS, f"/geometry/*/{field}", default)
+    settings = json.dumps({
+        "geometry": [{"mesh": "part.obj"}],
+        "materials": {"type": "LinearElasticity", "E": 1000, "nu": 0.3},
+    })
+    with pytest.raises(ValueError, match="one enabled deformable mesh"):
+        polyfempy.Solver().set_settings_with_mesh(settings, VERTICES, CELLS)
 
 
 @pytest.mark.parametrize("whole_boundary,global_material", [(False, False), (True, False), (True, True)])

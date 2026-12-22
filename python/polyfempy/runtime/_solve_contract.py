@@ -245,27 +245,26 @@ def choose_mesh_source(
 
     if cfg is not None:
         array_payload = cfg_array_mesh_payload(cfg)
-    used_cfg_array_payload = False
-    if vertices is None and cells is None and array_payload is not None:
-        vertices = array_payload.get("vertices")
-        cells = array_payload.get("cells")
-        used_cfg_array_payload = True
+    guided = array_payload if vertices is None else None
+    if guided is not None:
+        vertices = guided.get("vertices")
+        cells = guided.get("cells")
         if vertices is None or cells is None:
             raise ValueError("guided array mesh payload requires both vertices and cells")
 
-    if vertices is not None and cells is not None:
+    if vertices is not None:
         V_np, v_backend = T.as_numpy(vertices, dtype=dtype)
         C_np, _ = T.as_numpy(cells)
         _validate_mesh_arrays(V_np, C_np)
         body_ids_np = None
         boundary_ids_np = None
-        if used_cfg_array_payload and array_payload is not None:
-            if array_payload.get("body_ids") is not None:
-                body_ids_np = np.asarray(array_payload["body_ids"], dtype=np.int32).reshape(-1)
-            if array_payload.get("boundary_ids") is not None:
-                boundary_ids_np = np.asarray(array_payload["boundary_ids"], dtype=np.int32).reshape(-1)
+        if guided is not None:
+            if guided.get("body_ids") is not None:
+                body_ids_np = np.asarray(guided["body_ids"], dtype=np.int32).reshape(-1)
+            if guided.get("boundary_ids") is not None:
+                boundary_ids_np = np.asarray(guided["boundary_ids"], dtype=np.int32).reshape(-1)
         return MeshSource(
-            mode="guided_array" if used_cfg_array_payload else "array",
+            mode="guided_array" if guided is not None else "array",
             vertices=V_np,
             cells=C_np.astype(np.int32, copy=False),
             body_ids=body_ids_np,
@@ -274,7 +273,7 @@ def choose_mesh_source(
         )
 
     if full_json is not None and ("geometry" in full_json or full_json.get("common")):
-        return MeshSource(mode="json", v_backend="numpy")
+        return MeshSource(mode="json")
 
     raise NoMeshSourceError(
         "Either provide vertices/cells arrays, or use JSON config with geometry (mesh files)"

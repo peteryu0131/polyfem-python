@@ -76,12 +76,9 @@ Eigen::MatrixXd solve_and_export(State &state)
   // Worker threads must be able to call Python expressions.
   py::gil_scoped_release release;
   state.solve(sol);
-  if (state.variational_formulation)
-  {
-    state.variational_formulation->compute_errors(sol);
-    state.variational_formulation->save_json(sol);
-    state.variational_formulation->export_data(sol);
-  }
+  state.variational_formulation->compute_errors(sol);
+  state.variational_formulation->save_json(sol);
+  state.variational_formulation->export_data(sol);
   return sol;
 }
 
@@ -93,11 +90,16 @@ void set_settings_with_mesh(State &state,
   json args = settings_from_python(settings);
   json &geometry = args["geometry"];
   if (geometry.is_object()) geometry = json::array({geometry});
+  // Select the array body before State::init injects the schema defaults.
+  const py::object defaults = py::module_::import_("polyfempy.generated_api.generated_class").attr("RUNTIME_DEFAULTS");
+  const bool enabled = py::cast<bool>(defaults["/geometry/*/enabled"]);
+  const bool is_obstacle = py::cast<bool>(defaults["/geometry/*/is_obstacle"]);
+  const auto type = py::cast<std::string>(defaults["/geometry/*/type"]);
   json *body = nullptr;
   for (auto &entry : geometry)
   {
-    if (!entry.value("enabled", true) || entry.value("is_obstacle", false)) continue;
-    if (body != nullptr || entry.value("type", std::string("mesh")) != "mesh")
+    if (!entry.value("enabled", enabled) || entry.value("is_obstacle", is_obstacle)) continue;
+    if (body != nullptr || entry.value("type", type) != "mesh")
       throw std::invalid_argument("Array input requires one enabled deformable mesh.");
     body = &entry;
   }

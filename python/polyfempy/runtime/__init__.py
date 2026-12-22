@@ -21,9 +21,5 @@ if _should_auto_configure_windows():
 from .result import Result as Result
 from .solve import solve as solve
 
-CORE_RUNTIME = [
-    "solve",
-    "Result",
-]
-
 __all__ = ["solve", "Result"]
+CORE_RUNTIME = __all__.copy()
