@@ -168,6 +168,49 @@ def test_file_mesh_still_uses_the_file_loader(monkeypatch):
     assert solver.calls == ["settings", "file", "solve"]
 
 
+def _write_square_mesh(mesh):
+    mesh.write_text(
+        "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv .5 .5 0\n"
+        "f 1 2 5\nf 2 3 5\nf 3 4 5\nf 4 1 5\n",
+        encoding="utf-8",
+    )
+
+
+@pytest.mark.parametrize("source", ["file", "array", "array_with_geometry"])
+def test_native_solver_public_methods(tmp_path, monkeypatch, source):
+    import polyfempy
+
+    if not polyfempy.cpp_backend_available():
+        pytest.skip("Solver integration requires the native backend")
+    monkeypatch.chdir(tmp_path)
+    mesh = tmp_path / "square.obj"
+    settings = json.dumps({
+        "geometry": [{"mesh": str(mesh)}],
+        "materials": {"type": "LinearElasticity", "E": 1000, "nu": 0.3},
+        "boundary_conditions": {"rhs": [0, -1], "dirichlet_boundary": [{"id": "all", "value": [0, 0]}]},
+        "solver": {"linear": {"solver": "Eigen::SimplicialLDLT"}},
+    })
+    solver = polyfempy.Solver()
+    if source == "array_with_geometry":
+        solver.set_settings_with_mesh(json=settings, vertices=VERTICES, connectivity=CELLS)
+    else:
+        solver.set_settings(json=settings, strict_validation=True)
+        if source == "file":
+            _write_square_mesh(mesh)
+            solver.load_mesh_from_settings()
+        else:
+            solver.set_mesh(vertices=VERTICES, connectivity=CELLS)
+
+    solver.set_max_threads(nthreads=1)
+    solver.set_log_level(log_level=6)
+    assert json.loads(solver.settings())["solver"]["linear"]["solver"] == "Eigen::SimplicialLDLT"
+    bundle = solver.solve(log_level=6)
+    assert bundle["_result_bundle"] is True
+    assert bundle["meta"] == {"from_bundle": True, "solution": "raw_backend_solution"}
+    assert np.isfinite(bundle["sol"]).all()
+    assert np.max(np.abs(bundle["sol"])) > 1e-6
+
+
 @pytest.mark.parametrize("whole_boundary,global_material", [(False, False), (True, False), (True, True)])
 def test_native_array_selections_match_a_file_solve(tmp_path, monkeypatch, whole_boundary, global_material):
     import polyfempy
@@ -177,11 +220,7 @@ def test_native_array_selections_match_a_file_solve(tmp_path, monkeypatch, whole
 
     monkeypatch.chdir(tmp_path)
     mesh = tmp_path / "square.obj"
-    mesh.write_text(
-        "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv .5 .5 0\n"
-        "f 1 2 5\nf 2 3 5\nf 3 4 5\nf 4 1 5\n",
-        encoding="utf-8",
-    )
+    _write_square_mesh(mesh)
     model = polyfem.model()
     if global_material:
         body = model.mesh(mesh=str(mesh), volume_selection=7)

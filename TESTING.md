@@ -23,7 +23,7 @@ official JSON inputs. This forward branch does not require PyTorch.
 When reviewing a new backend revision before rebuilding, exclude native solves:
 
 ```sh
-python -m pytest tests --ignore=tests/test_backend_smoke.py --deselect=tests/test_array_mesh_selections.py::test_native_array_selections_match_a_file_solve -q -rs
+python -m pytest tests --ignore=tests/test_backend_smoke.py --deselect=tests/test_array_mesh_selections.py::test_native_ -q -rs
 ```
 
 This also runs the small CMake adapter fixtures without compiling C++ or
