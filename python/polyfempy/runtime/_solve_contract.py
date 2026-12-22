@@ -106,8 +106,9 @@ def _load_json_payload(path: str | Path) -> Dict[str, Any]:
 
 
 def _payload_dict_or_raise(cfg: Any, *, context: str) -> Dict[str, Any]:
+    """Borrow the input for reading. Callers copy only the values they return."""
     if isinstance(cfg, dict):
-        return copy.deepcopy(cfg)
+        return cfg
 
     for method_name in ("to_json_dict", "to_dict"):
         method = getattr(cfg, method_name, None)
@@ -122,7 +123,7 @@ def _payload_dict_or_raise(cfg: Any, *, context: str) -> Dict[str, Any]:
                 f"cfg.{method_name}() must return dict while {context}, "
                 f"got {type(payload).__name__}"
             )
-        return copy.deepcopy(payload)
+        return payload
 
     raise TypeError(
         "cfg must be dict, str/Path JSON file path, generated object with as_dict(), "
@@ -140,7 +141,7 @@ def normalize_config(cfg: Any) -> Dict[str, Any]:
         return _load_json_payload(cfg)
     if is_generated_config(cfg):
         return copy.deepcopy(generated_payload_from_config(cfg))
-    return _payload_dict_or_raise(cfg, context="normalizing config")
+    return copy.deepcopy(_payload_dict_or_raise(cfg, context="normalizing config"))
 
 
 def validate_config(cfg: Any) -> None:
@@ -185,17 +186,16 @@ def _promote_materials_to_list(payload: Dict[str, Any], *, infer_type_from_pde: 
 def merge_user_cfg_over_full_json(cfg: Any, full_json: Dict[str, Any]) -> Dict[str, Any]:
     cfg_dict = _payload_dict_or_raise(cfg, context="merging Python-side config over full JSON")
 
-    merged = copy.deepcopy(full_json) if isinstance(full_json, dict) else {}
-    extras = cfg_dict.pop("extras", None)
-    for key, value in cfg_dict.items():
-        merged[key] = value
+    merged = dict(full_json) if isinstance(full_json, dict) else {}
+    merged.update((key, value) for key, value in cfg_dict.items() if key != "extras")
+    extras = cfg_dict.get("extras")
 
     if isinstance(extras, dict) and "_root_path" in extras:
         merged["root_path"] = extras["_root_path"]
     elif isinstance(full_json, dict) and "root_path" in full_json:
         merged["root_path"] = full_json["root_path"]
 
-    return merged
+    return copy.deepcopy(merged)
 
 
 def build_full_json(cfg: Any) -> Optional[Dict[str, Any]]:
@@ -212,10 +212,9 @@ def build_full_json(cfg: Any) -> Optional[Dict[str, Any]]:
     if "geometry" not in cfg_dict and not cfg_dict.get("common"):
         return None
 
-    full_json = cfg_dict
-    full_json.pop("extras", None)
-    full_json.pop("_mesh_array_mode", None)
-    return full_json
+    return copy.deepcopy({
+        key: value for key, value in cfg_dict.items() if key not in ("extras", "_mesh_array_mode")
+    })
 
 
 def choose_mesh_source(

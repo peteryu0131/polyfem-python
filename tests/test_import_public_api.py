@@ -60,6 +60,17 @@ def test_generated_api_package_is_the_preferred_generated_surface():
     assert polyfem.Root is generated_class.Root
 
 
+def test_polyfem_exports_match_the_generated_api_in_order():
+    import polyfem
+    from polyfempy.generated_api import generated_api as api
+
+    # Preserve the original public surface, including helpers outside the factory manifest.
+    expected = ["Root", *(name for name, value in vars(api).items()
+                          if not name.startswith("_") and getattr(value, "__module__", None) == api.__name__)]
+    assert api.__all__ == polyfem.__all__ == expected
+    assert all(getattr(polyfem, name) is getattr(api, name) for name in expected)
+
+
 def test_runtime_recommended_surface_is_small():
     import polyfempy.runtime as runtime
 

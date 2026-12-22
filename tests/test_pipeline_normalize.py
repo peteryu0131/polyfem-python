@@ -114,6 +114,29 @@ class BuildFullJsonTests(unittest.TestCase):
         fj = build_full_json(cfg)
         self.assertIsNone(fj)
 
+    def test_only_copy_values_that_reach_the_merged_json(self):
+        class Discarded:
+            def __deepcopy__(self, memo):
+                raise AssertionError("discarded config should not be copied")
+
+        cfg = {
+            "extras": {
+                "_full_json_config": {
+                    "geometry": [{"mesh": "base.msh"}],
+                    "solver": Discarded(),
+                    "root_path": "base",
+                },
+                "_root_path": "override",
+            },
+            "solver": {"settings": [1]},
+        }
+        result = build_full_json(cfg)
+        self.assertEqual(result["root_path"], "override")
+        result["geometry"][0]["mesh"] = "other.msh"
+        result["solver"]["settings"].append(2)
+        self.assertEqual(cfg["extras"]["_full_json_config"]["geometry"][0]["mesh"], "base.msh")
+        self.assertEqual(cfg["solver"]["settings"], [1])
+
     def test_raises_when_cfg_to_dict_raises(self):
         class BrokenCfg:
             def to_dict(self):
@@ -202,6 +225,20 @@ class ChooseMeshSourceTests(unittest.TestCase):
 
 
 class CanonicalSolverSettingsTests(unittest.TestCase):
+    def test_nested_snapshots_do_not_mutate_caller_or_each_other(self):
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                data = {"geometry": [{"mesh": "beam.msh"}]}
+                cfg = {"extras": {"_full_json_config": data}} if legacy else data
+                canonical = prepare_canonical_solve_input(vertices=None, cells=None, cfg=cfg)
+                canonical.backend_settings["geometry"][0]["mesh"] = "backend.msh"
+                self.assertEqual(canonical.full_json["geometry"][0]["mesh"], "beam.msh")
+                canonical.full_json["geometry"][0]["mesh"] = "full.msh"
+                config = canonical.config["extras"]["_full_json_config"] if legacy else canonical.config
+                self.assertEqual(config["geometry"][0]["mesh"], "beam.msh")
+                config["geometry"][0]["mesh"] = "config.msh"
+                self.assertEqual(data["geometry"][0]["mesh"], "beam.msh")
+
     def test_prepare_canonical_solve_input_for_json_mode(self):
         canonical = prepare_canonical_solve_input(
             vertices=None,
