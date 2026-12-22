@@ -28,11 +28,14 @@ def test_forward_solver_binding_targets_varform_state_only():
 
 
 def test_default_cpp_module_does_not_register_differentiable_bindings():
-    src_cmake = (ROOT / "src" / "CMakeLists.txt").read_text()
+    cmake = (ROOT / "CMakeLists.txt").read_text()
     binding_cpp = (ROOT / "src" / "binding.cpp").read_text()
 
-    assert "add_subdirectory(differentiable)" not in src_cmake
-    assert "add_subdirectory(solver)" not in src_cmake
+    assert "src/binding.cpp" in cmake
+    assert "src/differentiable" not in cmake
+    assert "src/solver" not in cmake
+    assert "add_subdirectory(differentiable)" not in cmake
+    assert "add_subdirectory(solver)" not in cmake
     assert "differentiable/binding.hpp" not in binding_cpp
     assert "solver/binding.hpp" not in binding_cpp
     assert "define_differentiable_cache" not in binding_cpp

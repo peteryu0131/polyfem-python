@@ -39,27 +39,6 @@ def _result_from_backend_return(ret) -> Result:
     return Result(ret["sol"], meta=meta if isinstance(meta, dict) else None)
 
 
-def run_pipeline(
-    vertices=None,
-    cells=None,
-    cfg=None,
-    sidesets_func: Optional[Callable] = None,
-    dtype=None,
-) -> Result:
-    """Drive the full solve pipeline."""
-    _backend.apply_sidesets(None, sidesets_func)
-    canonical = _contract.prepare_canonical_solve_input(
-        vertices=vertices,
-        cells=cells,
-        cfg=cfg,
-        dtype=dtype,
-    )
-    solver = _backend.build_solver()
-    _backend.configure_solver(solver, canonical.backend_settings, canonical.mesh_source)
-    ret = _backend.run_solver_stage(solver, canonical.backend_settings)
-    return _result_from_backend_return(ret)
-
-
 def solve(
     vertices: ArrayLike | None = None,
     cells: ArrayLike | None = None,
@@ -98,10 +77,18 @@ def solve(
     Example:
         result = solve(cfg=model.config())
     """
-    return run_pipeline(
+    _backend.apply_sidesets(None, sidesets_func)
+    canonical = _contract.prepare_canonical_solve_input(
         vertices=vertices,
         cells=cells,
         cfg=cfg,
-        sidesets_func=sidesets_func,
         dtype=dtype,
     )
+    solver = _backend.build_solver()
+    _backend.configure_solver(solver, canonical.backend_settings, canonical.mesh_source)
+    ret = _backend.run_solver_stage(solver, canonical.backend_settings)
+    return _result_from_backend_return(ret)
+
+
+# Keep the original entry point for callers importing it directly.
+run_pipeline = solve

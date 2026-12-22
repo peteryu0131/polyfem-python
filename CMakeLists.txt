@@ -85,23 +85,27 @@ if(INPUT_POLYFEMPY_DATA_ROOT)
 endif()
 
 ################################################################################
-# Subdirectories
+# Python bindings
 ################################################################################
 
-    # Place the shared runtime and the extension in the same package.
-    nanobind_add_module(polyfempy NB_SHARED)
-    
-    # Verify no static library target was created (safety check)
-    if(TARGET nanobind-static)
-        message(FATAL_ERROR 
-            "Unexpected static nanobind target.\n"
-            "Keep NB_STATIC_LIB disabled and use NB_SHARED for this extension."
-        )
-    endif()
-    
-    add_subdirectory(src)
-    target_include_directories(polyfempy PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-    target_link_libraries(polyfempy PRIVATE polyfem::polyfem)
+set(POLYFEMPY_SOURCES
+    src/binding.cpp
+    src/mesh/mesh.cpp
+    src/state/state.cpp
+)
+source_group("Source Files" FILES ${POLYFEMPY_SOURCES})
+
+# Place the shared runtime and the extension in the same package.
+nanobind_add_module(polyfempy NB_SHARED ${POLYFEMPY_SOURCES})
+if(TARGET nanobind-static)
+    message(FATAL_ERROR
+        "Unexpected static nanobind target.\n"
+        "Keep NB_STATIC_LIB disabled and use NB_SHARED for this extension."
+    )
+endif()
+
+target_include_directories(polyfempy PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(polyfempy PRIVATE polyfem::polyfem)
 
 # Ensure the produced module has the correct Python extension suffix.
 # Prefer FindPython's canonical variable `Python_EXTENSION_MODULE_SUFFIX`.

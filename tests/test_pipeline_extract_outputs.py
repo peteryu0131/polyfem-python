@@ -19,7 +19,7 @@ from polyfempy.runtime import _solve_backend as backend_module  # noqa: E402
 from polyfempy.runtime import _solve_contract as contract_module  # noqa: E402
 
 
-def _run_pipeline_from_backend_return(ret):
+def _run_pipeline_from_backend_return(ret, *, entry_point="run_pipeline"):
     solve_module = importlib.import_module("polyfempy.runtime.solve")
     canonical = SimpleNamespace(
         config={},
@@ -42,7 +42,7 @@ def _run_pipeline_from_backend_return(ret):
         patch.object(backend_module, "apply_sidesets", return_value=None),
         patch.object(backend_module, "run_solver_stage", return_value=ret),
     ):
-        return solve_module.run_pipeline(cfg={})
+        return getattr(solve_module, entry_point)(cfg={})
 
 
 class BackendBundleTests(unittest.TestCase):
@@ -54,6 +54,9 @@ class BackendBundleTests(unittest.TestCase):
         }
 
         result = _run_pipeline_from_backend_return(ret)
+        public_result = _run_pipeline_from_backend_return(ret, entry_point="solve")
+        np.testing.assert_array_equal(public_result.sol, result.sol)
+        self.assertEqual(public_result.meta, result.meta)
 
         np.testing.assert_array_equal(result.sol, ret["sol"])
         self.assertEqual(result.meta, {"from_bundle": True})
