@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import json
+import sys
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -45,6 +48,43 @@ def test_solve_respects_log_level_for_both_mesh_inputs(monkeypatch, array_mesh, 
     assert calls["mesh"] == ("array" if array_mesh else "file")
     assert calls["settings"].get("output") == output
     assert calls["log_level"] == expected
+
+
+@pytest.mark.parametrize(("mesh", "setup_methods"), [
+    ("file", ["set_settings", "load_mesh_from_settings"]),
+    ("array", ["set_settings", "set_mesh"]),
+    ("array_with_geometry", ["set_settings_with_mesh"]),
+])
+def test_solve_requires_only_the_selected_mesh_methods(monkeypatch, mesh, setup_methods):
+    import polyfempy
+
+    solver = Mock(spec=[*setup_methods, "solve"])
+    solver.solve.return_value = {"_result_bundle": True, "sol": np.zeros((6, 1))}
+    core = SimpleNamespace(Solver=lambda: solver)
+    monkeypatch.setattr(polyfempy, "cpp_backend_available", lambda: True)
+    monkeypatch.setitem(sys.modules, "polyfempy.polyfempy", core)
+
+    cfg = {} if mesh == "array" else {"geometry": {"mesh": "triangle.obj"}}
+    if mesh == "file":
+        polyfempy.solve(cfg=cfg)
+    else:
+        polyfempy.solve([[0, 0], [1, 0], [0, 1]], [[0, 1, 2]], cfg=cfg)
+
+    assert [call[0] for call in solver.method_calls] == [*setup_methods, "solve"]
+
+
+@pytest.mark.parametrize(("mode", "missing"), [
+    ("json", "load_mesh_from_settings"),
+    ("array", "set_mesh"),
+])
+def test_missing_mesh_method_fails_before_applying_settings(mode, missing):
+    from polyfempy.runtime import _solve_backend as backend
+
+    solver = Mock(spec=["set_settings"])
+    mesh = SimpleNamespace(mode=mode, body_ids=None, boundary_ids=None)
+    with pytest.raises(RuntimeError, match=missing):
+        backend.configure_solver(solver, {}, mesh)
+    solver.set_settings.assert_not_called()
 
 
 def test_backend_adapter_exports_pipeline_runtime_helpers():

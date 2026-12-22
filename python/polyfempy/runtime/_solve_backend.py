@@ -37,25 +37,20 @@ def build_solver():
     if not hasattr(core, "Solver"):
         raise RuntimeError("Compiled VarForm backend must expose Solver.")
 
-    solver = core.Solver()
-    missing = [
-        name
-        for name in ("set_settings", "load_mesh_from_settings", "set_mesh", "solve")
-        if not hasattr(solver, name)
-    ]
-    if missing:
-        raise RuntimeError(
-            "Compiled VarForm Solver is missing required methods: "
-            + ", ".join(missing)
-        )
-    return solver
+    return core.Solver()
+
+
+def _require_solver_method(solver, name: str, error: str | None = None) -> Callable:
+    method = getattr(solver, name, None)
+    if not callable(method):
+        raise RuntimeError(error or f"Compiled VarForm Solver is missing {name}(...).")
+    return method
 
 
 def _apply_settings_json(solver, settings_json: str) -> None:
-    if not hasattr(solver, "set_settings"):
-        raise RuntimeError("Compiled VarForm Solver is missing set_settings(...).")
+    set_settings = _require_solver_method(solver, "set_settings")
     try:
-        solver.set_settings(settings_json, strict_validation=True)
+        set_settings(settings_json, strict_validation=True)
     except RuntimeError as exc:
         from ..generated_api.generated_class import required_fields_hint
 
@@ -104,20 +99,21 @@ def configure_solver(
             )
 
     if from_file:
+        load_mesh = _require_solver_method(solver, "load_mesh_from_settings")
         _apply_settings_json(solver, json.dumps(settings))
-        solver.load_mesh_from_settings()
+        load_mesh()
     elif _array_uses_geometry_settings(settings):
-        if not hasattr(solver, "set_settings_with_mesh"):
-            raise RuntimeError(
-                "This native backend cannot apply geometry selections to array meshes. "
-                "Install a matching package or rebuild the C++ backend using BUILD.md."
-            )
-        solver.set_settings_with_mesh(json.dumps(settings), mesh_source.vertices, mesh_source.cells)
+        set_settings_with_mesh = _require_solver_method(
+            solver,
+            "set_settings_with_mesh",
+            "This native backend cannot apply geometry selections to array meshes. "
+            "Install a matching package or rebuild the C++ backend using BUILD.md.",
+        )
+        set_settings_with_mesh(json.dumps(settings), mesh_source.vertices, mesh_source.cells)
     else:
+        set_mesh = _require_solver_method(solver, "set_mesh")
         _apply_settings_json(solver, json.dumps(settings))
-        if not hasattr(solver, "set_mesh"):
-            raise RuntimeError("Compiled VarForm Solver is missing set_mesh(...).")
-        solver.set_mesh(mesh_source.vertices, mesh_source.cells)
+        set_mesh(mesh_source.vertices, mesh_source.cells)
 
 
 def apply_sidesets(solver, sidesets_func: Optional[Callable]) -> None:
@@ -165,10 +161,10 @@ def _resolve_log_level(full_json: Optional[dict]) -> int:
 
 def run_solver_stage(solver, full_json: Optional[dict]):
     """Run the VarForm backend solve entry point and return its raw result."""
-    if not hasattr(solver, "solve"):
-        raise RuntimeError("Compiled VarForm backend requires solve entry point.")
-
-    return solver.solve(log_level=_resolve_log_level(full_json))
+    solve = _require_solver_method(
+        solver, "solve", "Compiled VarForm backend requires solve entry point."
+    )
+    return solve(log_level=_resolve_log_level(full_json))
 
 
 __all__ = [

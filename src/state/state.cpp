@@ -66,7 +66,7 @@ void init_globals(State &state)
 
 json settings_from_python(const py::object &settings)
 {
-  const std::string json_string = nb::cast<std::string>(py::str(settings));
+  const std::string json_string = py::cast<std::string>(py::str(settings));
   return json::parse(json_string);
 }
 
