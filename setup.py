@@ -113,7 +113,6 @@ class CMakeBuild(build_ext):
             "-DPOLYFEM_WITH_MISO=OFF",
             "-DPOLYFEM_PORTABLE_BUILD=ON",
             "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
-            "-DUSE_NANOBIND=ON",
             "-DCMAKE_BUILD_TYPE=Release",
         ]
         conda_prefix = os.environ.get("CONDA_PREFIX")

@@ -208,7 +208,6 @@ def apply_test_time_steps(
     if not isinstance(time_args, dict):
         raise ValueError("numeric tests.time_steps requires a time block")
 
-    time_args = copy.deepcopy(time_args)
     if "tend" in time_args and "dt" in time_args:
         time_args.pop("tend", None)
         time_args["time_steps"] = time_steps
@@ -222,16 +221,14 @@ def apply_test_time_steps(
     else:
         raise ValueError("time block must contain two of tend, dt, and time_steps")
 
-    reduced["time"] = time_args
     return reduced
 
 
 def load_reduced_backend_payload(source_json: Path) -> tuple[dict[str, Any], int | str]:
     source_json = source_json.resolve()
-    payload = _load_effective_source_payload(source_json)
-    time_steps = _test_time_steps(payload)
+    backend_payload = _load_effective_source_payload(source_json)
+    time_steps = _test_time_steps(backend_payload)
 
-    backend_payload = copy.deepcopy(payload)
     backend_payload.pop("tests", None)
     backend_payload.pop("default_params", None)
     backend_payload["root_path"] = str(source_json)

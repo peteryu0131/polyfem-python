@@ -29,14 +29,8 @@ include(polyfem_cpm_cache)
 # Color output
 include(UseColors)
 
-# Prepend function
-include(PrependCurrentPath)
-
 # Extra warnings
 include(Warnings)
-
-# Enable compiler features required by dependencies.
-include(CXXFeatures)
 
 # Sort projects inside the solution
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
@@ -108,8 +102,6 @@ endif()
     add_subdirectory(src)
     target_include_directories(polyfempy PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_link_libraries(polyfempy PRIVATE polyfem::polyfem)
-    # Define macro for source files
-    target_compile_definitions(polyfempy PRIVATE USE_NANOBIND)
 
 # Ensure the produced module has the correct Python extension suffix.
 # Prefer FindPython's canonical variable `Python_EXTENSION_MODULE_SUFFIX`.

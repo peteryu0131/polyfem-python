@@ -5,7 +5,7 @@
 #include "mesh/binding.hpp"
 #include "state/binding.hpp"
 
-PY_MODULE(polyfempy, m)
+NB_MODULE(polyfempy, m)
 {
   define_pde_types(m);
 

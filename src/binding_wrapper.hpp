@@ -19,14 +19,3 @@
 
 namespace py = nanobind;
 namespace nb = nanobind;
-#define PY_MODULE(name, m) NB_MODULE(name, m)
-
-// Compatibility macros for return_value_policy
-// Note: Use 'inline constexpr' (not 'static inline constexpr') for namespace-scope variables in C++17
-namespace py_return_value_policy {
-    inline constexpr nanobind::rv_policy reference = nanobind::rv_policy::reference_internal;
-    inline constexpr nanobind::rv_policy copy = nanobind::rv_policy::copy;
-    inline constexpr nanobind::rv_policy move = nanobind::rv_policy::move;
-    inline constexpr nanobind::rv_policy reference_internal = nanobind::rv_policy::reference_internal;
-}
-
