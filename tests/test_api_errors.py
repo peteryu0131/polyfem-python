@@ -14,6 +14,8 @@ VERTICES = [[0, 0], [1, 0], [0, 1]]
 
 
 @pytest.mark.parametrize("vertices,cells,message", [
+    (VERTICES, [[0, 1, float("nan")]], "finite integer"),
+    (VERTICES, [[0, 1, float("inf")]], "finite integer"),
     (VERTICES, [[0, 1, 1.9]], "fractional"),
     (VERTICES, [[0, 1, 3]], "zero-based"),
     (VERTICES, [[0, 1, -1]], "zero-based"),
@@ -31,6 +33,12 @@ def test_bad_arrays_fail_before_backend_creation(monkeypatch, vertices, cells, m
     monkeypatch.setattr(backend, "build_solver", unexpected_backend)
     with pytest.raises(ValueError, match=message):
         solve(vertices=vertices, cells=cells, cfg={})
+
+
+def test_contiguous_int32_connectivity_is_reused():
+    cells = np.array([[0, 1, 2]], dtype=np.int32)
+    source = choose_mesh_source(VERTICES, cells, None)
+    assert source.cells is cells
 
 
 def test_integer_valued_connectivity_is_preserved():

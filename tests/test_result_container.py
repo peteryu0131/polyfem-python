@@ -33,6 +33,15 @@ def test_result_keeps_raw_backend_solution_shape():
     np.testing.assert_array_equal(result.sol, np.arange(6))
 
 
+def test_result_preserves_strided_solution_values_and_dtype():
+    sol = np.arange(12, dtype=np.float32).reshape(3, 4)[:, ::2]
+    result = Result(sol)
+
+    assert result.sol.flags.c_contiguous
+    assert result.sol.dtype == sol.dtype
+    np.testing.assert_array_equal(result.sol, sol)
+
+
 def test_removed_runtime_output_and_convenience_helpers_are_absent():
     result = Result(np.zeros((3, 2)))
 

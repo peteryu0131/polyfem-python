@@ -149,27 +149,30 @@ def validate_config(cfg: Any) -> None:
         cfg.validate()
 
 
-def _ensure_i32(cells: np.ndarray) -> np.ndarray:
-    return cells.astype(np.int32, copy=False) if cells.dtype != np.int32 else cells
+def _is_finite_real(array: np.ndarray) -> bool:
+    if array.dtype.kind == "f":
+        return bool(np.isfinite(array).all())
+    return array.dtype.kind in "iu"
 
 
 def _validate_mesh_arrays(vertices: np.ndarray, cells: np.ndarray) -> None:
     if vertices.ndim != 2 or vertices.shape[1] not in (2, 3) or not len(vertices):
         raise ValueError("vertices must be a non-empty array with shape (n, 2) or (n, 3).")
-    if vertices.dtype.kind not in "iuf" or not np.isfinite(vertices).all():
+    if not _is_finite_real(vertices):
         raise ValueError("vertices must contain finite real coordinates; remove NaN and infinity.")
     if cells.ndim != 2 or not cells.size:
         raise ValueError("cells must be a non-empty 2D array, with one element per row.")
-    if cells.dtype.kind not in "iuf" or not np.isfinite(cells).all():
+    if not _is_finite_real(cells):
         raise ValueError("cells must contain finite integer vertex indices.")
     if cells.dtype.kind == "f" and not np.equal(cells, np.floor(cells)).all():
         raise ValueError("cells must contain integer vertex indices; fractional indices are invalid.")
-    if cells.min() < 0 or cells.max() >= len(vertices):
+    max_index = cells.max()
+    if cells.min() < 0 or max_index >= len(vertices):
         raise ValueError(
             f"cells contains a vertex index outside 0..{len(vertices) - 1}. "
             "Use zero-based indices into vertices."
         )
-    if cells.max() > np.iinfo(np.int32).max:
+    if max_index > np.iinfo(np.int32).max:
         raise ValueError("cells indices exceed the int32 range supported by the backend.")
 
 
@@ -256,7 +259,7 @@ def choose_mesh_source(
         return MeshSource(
             mode="guided_array" if used_cfg_array_payload else "array",
             vertices=V_np,
-            cells=_ensure_i32(C_np),
+            cells=C_np.astype(np.int32, copy=False),
             body_ids=body_ids_np,
             boundary_ids=boundary_ids_np,
             v_backend=v_backend,

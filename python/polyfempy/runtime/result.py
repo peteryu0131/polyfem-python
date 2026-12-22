@@ -17,5 +17,5 @@ class Result:
     """
 
     def __init__(self, sol: ArrayLike, *, meta: Mapping[str, Any] | None = None):
-        self.sol: NDArray = np.ascontiguousarray(np.asarray(sol))
+        self.sol: NDArray = np.ascontiguousarray(sol)
         self.meta: dict[str, Any] = {} if meta is None else dict(meta)
