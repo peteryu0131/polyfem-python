@@ -90,7 +90,6 @@ void set_settings_with_mesh(State &state,
                             const Eigen::MatrixXd &vertices,
                             const Eigen::MatrixXi &cells)
 {
-  init_globals(state);
   json args = settings_from_python(settings);
   json &geometry = args["geometry"];
   if (geometry.is_object()) geometry = json::array({geometry});
@@ -111,7 +110,6 @@ void set_settings_with_mesh(State &state,
 
 void set_solver_log_level(State &state, int log_level)
 {
-  init_globals(state);
   log_level = std::max(0, std::min(6, log_level));
   state.set_log_level(static_cast<spdlog::level::level_enum>(log_level));
 }
@@ -219,7 +217,6 @@ void define_solver(py::module_ &m)
       .def("settings", [](const State &state) { return state.args.dump(2); },
            "get solver settings as JSON text")
       .def("set_settings", [](State &state, const py::object &settings, bool strict_validation) {
-        init_globals(state);
         state.init(settings_from_python(settings), strict_validation);
       }, "load solver settings from JSON text", py::arg("json"), py::arg("strict_validation") = false)
       .def("set_max_threads", &State::set_max_threads,

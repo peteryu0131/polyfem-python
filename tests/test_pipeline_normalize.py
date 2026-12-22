@@ -274,6 +274,56 @@ class CanonicalSolverSettingsTests(unittest.TestCase):
         self.assertEqual(canonical.mesh_source.mode, "json")
         self.assertFalse(canonical.backend_settings["solver"]["new_backend_option"])
 
+    def test_generated_export_is_looked_up_and_called_once(self):
+        events = []
+
+        class Generated:
+            @property
+            def as_dict(self):
+                events.append("lookup")
+                return self.export
+
+            def export(self):
+                events.append("export")
+                return dict(_MINIMAL_FULL)
+
+        canonical = prepare_canonical_solve_input(vertices=None, cells=None, cfg=Generated())
+        self.assertEqual(events, ["lookup", "export"])
+        self.assertEqual(canonical.metadata["config_source"], "generated")
+
+    def test_embedded_mesh_is_read_once_after_validation(self):
+        events = []
+
+        class Config(dict):
+            def validate(self):
+                events.append("validate")
+                self["_mesh_array_mode"] = {
+                    "vertices": [[0, 0], [1, 0], [0, 1]],
+                    "cells": [[0, 1, 2]],
+                }
+
+            def get(self, key, default=None):
+                if key == "_mesh_array_mode":
+                    events.append("mesh")
+                return super().get(key, default)
+
+        canonical = prepare_canonical_solve_input(vertices=None, cells=None, cfg=Config())
+        self.assertEqual(events, ["validate", "mesh"])
+        self.assertEqual(canonical.mesh_source.mode, "guided_array")
+        self.assertIsNone(canonical.full_json)
+
+    def test_partial_arrays_fail_before_reading_generated_extras(self):
+        class Generated:
+            def as_dict(self):
+                return dict(_MINIMAL_FULL)
+
+            @property
+            def extras(self):
+                raise AssertionError("Partial array input should fail before reading extras")
+
+        with self.assertRaisesRegex(ValueError, "both vertices and cells"):
+            prepare_canonical_solve_input(vertices=[[0, 0]], cells=None, cfg=Generated())
+
     def test_prepare_canonical_solve_input_for_direct_array_mode(self):
         cfg = {"pde": "LinearElasticity", "materials": {"E": 20.0, "nu": 0.3}}
         V = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], dtype=np.float64)

@@ -49,16 +49,13 @@ class CanonicalSolveInput:
     metadata: Dict[str, Any]
 
 
-def is_generated_config(obj: Any) -> bool:
-    """Return True for objects that look like generated config objects."""
-    return callable(getattr(obj, "as_dict", None))
-
-
-def generated_payload_from_config(cfg: Any) -> Dict[str, Any]:
-    """Return the plain dict emitted by a generated config object."""
+def generated_payload_from_config(cfg: Any, *, required: bool = True) -> Optional[Dict[str, Any]]:
+    """Read as_dict once. A present method must always return a dictionary."""
     as_dict = getattr(cfg, "as_dict", None)
     if not callable(as_dict):
-        raise TypeError(f"cfg must expose as_dict(), got {type(cfg).__name__}")
+        if required:
+            raise TypeError(f"cfg must expose as_dict(), got {type(cfg).__name__}")
+        return None
 
     payload = as_dict()
     if not isinstance(payload, dict):
@@ -133,14 +130,18 @@ def _payload_dict_or_raise(cfg: Any, *, context: str) -> Dict[str, Any]:
 
 def normalize_config(cfg: Any) -> Dict[str, Any]:
     """Accept a backend-shaped dict, JSON path, or generated-style config object."""
+    if not isinstance(cfg, (dict, str, Path)):
+        payload = generated_payload_from_config(cfg, required=False)
+        if payload is not None:
+            return copy.deepcopy(payload)
+    return _normalize_raw_config(cfg)
+
+
+def _normalize_raw_config(cfg: Any) -> Dict[str, Any]:
     if cfg is None:
         raise ValueError("cfg (configuration) is required")
-    if isinstance(cfg, dict):
-        return copy.deepcopy(cfg)
     if isinstance(cfg, (str, Path)):
         return _load_json_payload(cfg)
-    if is_generated_config(cfg):
-        return copy.deepcopy(generated_payload_from_config(cfg))
     return copy.deepcopy(_payload_dict_or_raise(cfg, context="normalizing config"))
 
 
@@ -202,22 +203,27 @@ def merge_user_cfg_over_full_json(cfg: Any, full_json: Dict[str, Any]) -> Dict[s
 
 
 def build_full_json(cfg: Any) -> Optional[Dict[str, Any]]:
-    validate_config(cfg)
+    full_json, _ = _mesh_inputs(cfg)
+    return full_json
 
-    if cfg_array_mesh_payload(cfg) is not None:
-        return None
+
+def _mesh_inputs(cfg: Any) -> tuple[Optional[dict], Optional[dict]]:
+    """Return file settings or the embedded array mesh after validation."""
+    validate_config(cfg)
+    array_payload = cfg_array_mesh_payload(cfg)
+    if array_payload is not None:
+        return None, array_payload
 
     cfg_dict = _payload_dict_or_raise(cfg, context="building full JSON settings")
     extras = cfg_dict.get("extras")
     if isinstance(extras, dict) and "_full_json_config" in extras:
-        return merge_user_cfg_over_full_json(cfg_dict, extras["_full_json_config"])
+        return merge_user_cfg_over_full_json(cfg_dict, extras["_full_json_config"]), None
 
     if "geometry" not in cfg_dict and not cfg_dict.get("common"):
-        return None
+        return None, None
 
-    return copy.deepcopy({
-        key: value for key, value in cfg_dict.items() if key not in ("extras", "_mesh_array_mode")
-    })
+    settings = {key: value for key, value in cfg_dict.items() if key not in ("extras", "_mesh_array_mode")}
+    return copy.deepcopy(settings), None
 
 
 def choose_mesh_source(
@@ -227,6 +233,7 @@ def choose_mesh_source(
     *,
     dtype: Any = None,
     cfg: Any = None,
+    array_payload: Optional[dict] = None,
 ) -> MeshSource:
     """Resolve the real mesh source for this solve.
 
@@ -236,7 +243,8 @@ def choose_mesh_source(
     if (vertices is None) ^ (cells is None):
         raise ValueError("array mode requires both vertices and cells")
 
-    array_payload = cfg_array_mesh_payload(cfg)
+    if cfg is not None:
+        array_payload = cfg_array_mesh_payload(cfg)
     used_cfg_array_payload = False
     if vertices is None and cells is None and array_payload is not None:
         vertices = array_payload.get("vertices")
@@ -318,13 +326,14 @@ def prepare_canonical_solve_input(
     """Normalize config, resolve mesh source, and build backend settings once."""
     from ..generated_api.generated_class import export_backend_settings
 
-    payload = generated_payload_from_config(cfg) if is_generated_config(cfg) else None
+    payload = generated_payload_from_config(cfg, required=False)
     if payload is not None:
         full_json = payload
+        mesh_source = choose_mesh_source(vertices, cells, full_json, dtype=dtype, cfg=cfg)
     else:
-        cfg = normalize_config(cfg)
-        full_json = build_full_json(cfg)
-    mesh_source = choose_mesh_source(vertices, cells, full_json, dtype=dtype, cfg=cfg)
+        cfg = _normalize_raw_config(cfg)
+        full_json, array_payload = _mesh_inputs(cfg)
+        mesh_source = choose_mesh_source(vertices, cells, full_json, dtype=dtype, array_payload=array_payload)
     metadata = {"mesh_source": mesh_source.mode}
     if payload is not None:
         profile = "generated"
