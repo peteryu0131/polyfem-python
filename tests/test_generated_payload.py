@@ -217,6 +217,21 @@ class GeneratedPayloadTests(unittest.TestCase):
         self.assertNotIn("rotation", prepared["geometry"][0]["transformation"])
         self.assertNotIn("rotation_mode", prepared["geometry"][0]["transformation"])
 
+    def test_common_preserves_explicit_solver_defaults_without_injecting_others(self):
+        import polyfem
+
+        solver = {
+            "advanced": {"lump_mass_matrix": False, "lagged_regularization_iterations": 1},
+            "nonlinear": {"advanced": {"f_delta_tol": 0.0}},
+        }
+        config = polyfem.config(common="base.json", solver=copy.deepcopy(solver))
+        original = config.as_dict()
+        prepared = prepare_canonical_solve_input(cfg=config, vertices=None, cells=None)
+
+        self.assertEqual(prepared.backend_settings["solver"], solver)
+        self.assertEqual(config.as_dict(), original)
+        self.assertEqual(export_backend_settings({"solver": solver}), {"solver": {"nonlinear": {}}})
+
     def test_prepare_payload_drops_generated_solver_advanced_defaults(self):
         payload = {
             "solver": {

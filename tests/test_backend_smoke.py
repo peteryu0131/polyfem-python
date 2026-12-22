@@ -129,6 +129,38 @@ def test_solve_json_inherits_common_settings(tmp_path, monkeypatch, inherit_geom
     np.testing.assert_allclose(polyfempy.solve(cfg=case).sol, expected, rtol=1e-8, atol=1e-12)
 
 
+@pytest.mark.parametrize("override", [False, True])
+def test_generated_common_solver_overrides_reach_native_settings(tmp_path, monkeypatch, override):
+    import polyfem
+    import polyfempy
+    from polyfempy.runtime._solve_contract import prepare_canonical_solve_input
+
+    if not polyfempy.cpp_backend_available():
+        pytest.skip("Common-file integration requires the native backend")
+    monkeypatch.chdir(tmp_path)
+    shared = tmp_path / "common.json"
+    shared.write_text(json.dumps({"solver": {
+        "advanced": {"lump_mass_matrix": True, "lagged_regularization_iterations": 4},
+        "nonlinear": {"advanced": {"f_delta_tol": 0.003}},
+    }}), encoding="utf-8")
+    solver = {"linear": {"solver": "Eigen::SimplicialLDLT"}}
+    if override:
+        solver["advanced"] = {"lump_mass_matrix": False, "lagged_regularization_iterations": 1}
+        solver["nonlinear"] = {"advanced": {"f_delta_tol": 0.0}}
+    config = polyfem.config(
+        common=str(shared), geometry=[{"mesh": "unused.obj"}],
+        materials={"type": "LinearElasticity", "E": 1000, "nu": 0.3}, solver=solver,
+    )
+    prepared = prepare_canonical_solve_input(cfg=config, vertices=None, cells=None)
+    native = polyfempy.Solver()
+    native.set_settings(json.dumps(prepared.backend_settings), strict_validation=True)
+    actual = json.loads(native.settings())["solver"]
+
+    assert actual["advanced"]["lump_mass_matrix"] is (not override)
+    assert actual["advanced"]["lagged_regularization_iterations"] == (1 if override else 4)
+    assert actual["nonlinear"]["advanced"]["f_delta_tol"] == (0.0 if override else 0.003)
+
+
 def test_backend_forward_solve_smoke(tmp_path, pytestconfig):
     package_dir = pytestconfig.getoption("backend_package_dir")
     if package_dir is None:

@@ -21,6 +21,7 @@
     "/geometry/*/transformation/rotation"
   ],
   "unwrap_singletons_without": {"/materials": "id"},
+  "keep_defaults_when": "common",
   "omit_defaults": {
     "/geometry/*/transformation": ["translation", "rotation", "scale", "rotation_mode"],
     "/solver/advanced": [

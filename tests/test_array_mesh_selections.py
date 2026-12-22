@@ -86,6 +86,22 @@ def test_solve_preserves_automatic_material_and_boundary_links(
         assert config == original
 
 
+@pytest.mark.parametrize("tagged", [False, True])
+def test_array_material_respects_global_or_body_scope(monkeypatch, tagged):
+    material = {"type": "LinearElasticity", "E": 1000, "nu": 0.3}
+    if tagged:
+        material["id"] = 7
+    config = {"geometry": {"mesh": "unused.obj", "volume_selection": 7}, "materials": material}
+    original = copy.deepcopy(config)
+    solver = RecordingSolver()
+    monkeypatch.setattr(backend, "build_solver", lambda: solver)
+
+    solve(VERTICES, CELLS, cfg=config)
+
+    assert solver.settings["materials"] == ([material] if tagged else material)
+    assert config == original
+
+
 def test_array_mesh_keeps_obstacles_and_skips_disabled_bodies(monkeypatch):
     config = {
         "geometry": [
@@ -152,8 +168,8 @@ def test_file_mesh_still_uses_the_file_loader(monkeypatch):
     assert solver.calls == ["settings", "file", "solve"]
 
 
-@pytest.mark.parametrize("whole_boundary", [False, True])
-def test_native_array_selections_match_a_file_solve(tmp_path, monkeypatch, whole_boundary):
+@pytest.mark.parametrize("whole_boundary,global_material", [(False, False), (True, False), (True, True)])
+def test_native_array_selections_match_a_file_solve(tmp_path, monkeypatch, whole_boundary, global_material):
     import polyfempy
 
     if not polyfempy.cpp_backend_available():
@@ -167,8 +183,11 @@ def test_native_array_selections_match_a_file_solve(tmp_path, monkeypatch, whole
         encoding="utf-8",
     )
     model = polyfem.model()
-    body = model.mesh(mesh=str(mesh))
-    body.material(polyfem.neo_hookean(E=1000, nu=0.3))
+    if global_material:
+        body = model.mesh(mesh=str(mesh), volume_selection=7)
+    else:
+        body = model.mesh(mesh=str(mesh))
+        body.material(polyfem.neo_hookean(E=1000, nu=0.3))
     if whole_boundary:
         body.dirichlet(value=[0, 0])
     else:
@@ -176,6 +195,9 @@ def test_native_array_selections_match_a_file_solve(tmp_path, monkeypatch, whole
     model.solver(linear=polyfem.linear(solver="Eigen::SimplicialLDLT"))
     body.rhs(value=[0, -1])
     config = model.config()
+    if global_material:
+        config = config.as_dict()
+        config["materials"] = {"type": "LinearElasticity", "E": 1000, "nu": 0.3}
 
     file_result = solve(cfg=config)
     # The array path must not open the configured FEM file.

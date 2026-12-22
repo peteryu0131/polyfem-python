@@ -291,6 +291,15 @@ def _array_settings_payload(cfg: dict, mesh_source: MeshSource) -> dict:
     settings = dict(cfg)
     if mesh_source.mode == "guided_array":
         _strip_guided_array_placeholders(settings)
+    materials = settings.get("materials")
+    # A list assigns materials by body ID. An untagged object applies to every body.
+    if (
+        settings.get("geometry")
+        and isinstance(materials, dict)
+        and "type" in materials
+        and "id" not in materials
+    ):
+        return settings
     if "geometry" not in settings:
         settings["geometry"] = [ARRAY_MESH_PLACEHOLDER.copy()]
     _promote_materials_to_list(settings, infer_type_from_pde=True)
