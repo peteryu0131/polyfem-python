@@ -250,6 +250,32 @@ def test_native_array_geometry_reads_generated_defaults(monkeypatch, field, defa
         polyfempy.Solver().set_settings_with_mesh(settings, VERTICES, CELLS)
 
 
+def test_native_hash_ids_preserve_two_instances_with_different_materials(tmp_path, monkeypatch):
+    import polyfempy
+
+    if not polyfempy.cpp_backend_available():
+        pytest.skip("C++ backend is unavailable")
+    monkeypatch.chdir(tmp_path)
+    mesh = tmp_path / "square.obj"
+    _write_square_mesh(mesh)
+
+    def run(strategy, order):
+        model = polyfem.model(id_strategy=strategy)
+        model.solver(linear=polyfem.linear(solver="Eigen::SimplicialLDLT"))
+        for i in order:
+            options = {"key": ("left", "right")[i]} if strategy == "hash" else {}
+            body = model.mesh(mesh=str(mesh), transformation={"translation": [2 * i, 0]}, **options)
+            body.material(polyfem.linear_elasticity(E=1000 * (i + 1), nu=0.3))
+            body.surface_axis(axis="-x", position=0, relative=True).dirichlet(value=[0, 0])
+            body.rhs(value=[0, -1])
+        return solve(cfg=model.config()).sol
+
+    for order in ((0, 1), (1, 0)):
+        expected = run("counter", order)
+        assert np.isfinite(expected).all() and abs(expected).max() > 1e-6
+        np.testing.assert_allclose(run("hash", order), expected, rtol=1e-12, atol=1e-14)
+
+
 @pytest.mark.parametrize("whole_boundary,global_material", [(False, False), (True, False), (True, True)])
 def test_native_array_selections_match_a_file_solve(tmp_path, monkeypatch, whole_boundary, global_material):
     import polyfempy

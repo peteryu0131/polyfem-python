@@ -4,6 +4,7 @@
   "builder": {
     "base": "polyfempy._model_builder.ModelBuilder",
     "source_root": "../python",
+    "hash_id_max": 2147483646,
     "item_returns": {
       "geometry": {
         "flag": "is_obstacle",

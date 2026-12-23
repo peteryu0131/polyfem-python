@@ -39,10 +39,10 @@ class ModelBuilder(RelationshipBuilder):
         self._rhs = value
         return self
 
-    def _item_geometry(self, factory_name, /, *, same_volume_as=None, **kwargs):
-        return self._add_geometry(factory_name, kwargs, same_volume_as)
+    def _item_geometry(self, factory_name, /, *, same_volume_as=None, key=None, **kwargs):
+        return self._add_geometry(factory_name, kwargs, same_volume_as, key=key)
 
-    def _add_geometry(self, factory_name, values, same_volume_as, *, record=None):
+    def _add_geometry(self, factory_name, values, same_volume_as, *, record=None, key=None):
         if same_volume_as is not None:
             if not isinstance(same_volume_as, BodyHandle) or same_volume_as._model is not self:
                 raise ValueError("same_volume_as requires a body from this model")
@@ -55,7 +55,8 @@ class ModelBuilder(RelationshipBuilder):
         if record is None:
             record = _Record(getattr(self._api, factory_name)(**values))
         owner_id = self._register_record(
-            "geometry[*]", record,
+            "geometry[*]", record, key=key,
+            shared_namespace="volume" if same_volume_as is not None else None,
             validate_id=self._check_geometry_id if same_volume_as is None else None,
         )
         if same_volume_as is not None:
@@ -201,6 +202,7 @@ class BodyHandle(WholeSelectionOwner, BodyHandleMethods):
     def mesh(self, *args, **kwargs):
         if self.owner_id is not None:
             raise ValueError("body.mesh(...) was already configured")
+        key = kwargs.pop("key", None)
         payload = _bind_payload_from_call("body.mesh", args, kwargs)
         values = _payload_dict(payload)
         same_volume_as = values.pop("same_volume_as", None)
@@ -213,7 +215,7 @@ class BodyHandle(WholeSelectionOwner, BodyHandleMethods):
             return model._api.mesh(**fields)
 
         record = _Record(payload, body_mesh)
-        body = model._add_geometry("mesh", values, same_volume_as, record=record)
+        body = model._add_geometry("mesh", values, same_volume_as, record=record, key=key)
         assert isinstance(body, BodyHandle)
         self.owner_id = body.owner_id
         self.volume_ref = body.volume_ref

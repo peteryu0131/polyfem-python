@@ -84,6 +84,10 @@ in `methods` maps a Python method to the JSON field that receives the ID.
 `"shared_id_counters": [["surface", "point"]]` makes the first surface and
 the next point get different automatic IDs, e.g. 1 and 2. Volumes count
 separately from 1. Sharing methods alone does not link the counters.
+The same groups apply to optional hash IDs. `builder.hash_id_max` in
+`builder.json` caps them at 2147483646, the maximum integer ID in the
+Dirichlet condition spec. PolyFEM reserves the next value for unselected
+boundaries. The default counter is unchanged.
 Run `python tools/generate_polyfem_api.py` from the repo root after edits.
 The generator still reads the earlier list and `relationships` formats.
 

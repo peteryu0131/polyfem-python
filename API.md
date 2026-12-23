@@ -96,6 +96,38 @@ obstacles.dirichlet(value=[0, 0])
 
 Use these geometry methods for both deformable meshes and obstacles.
 
+## Optional hash IDs
+
+`polyfem.model()` still assigns IDs in order, starting at 1. To keep the same
+IDs when you reorder distinct bodies, opt in to hash IDs. Give repeated
+instances of one mesh different keys.
+
+```python
+model = polyfem.model(id_strategy="hash")
+left = model.mesh(mesh="part.msh", key="left")
+right = model.mesh(mesh="part.msh", key="right",
+                   transformation=polyfem.transformation(translation=[2, 0]))
+left.material(polyfem.linear_elasticity(E=1000, nu=0.3))
+right.material(polyfem.linear_elasticity(E=2000, nu=0.3))
+print(left.selection_ref.backend_id, right.selection_ref.backend_id)
+```
+
+Each key must be a unique, nonempty string in the model. It stays in Python.
+Without a key, the builder uses the initial geometry, including the mesh path
+and transformation. It distinguishes identical instances by their order of
+creation. Use keys if you move the mesh files or swap identical instances.
+
+- A selection keeps its ID when you edit its parameters. Selecting its current
+  region again on the same body reuses that ID.
+- Surfaces and points share one set of IDs. Volumes have their own set.
+  The builder skips known IDs. If you later supply an ID that was assigned
+  automatically, use `same_volume_as` or `same_as` for intentional sharing.
+- If two hashes collide, the first assignment keeps its number. To guarantee
+  a particular number, supply it explicitly before automatic assignment.
+- The builder does not open a mesh to discover its internal tags. Giving a
+  whole body one material can override its existing volume regions. For a
+  tagged mesh, keep the original regions and bind materials by their IDs.
+
 ## Materials and body settings
 
 ```python
