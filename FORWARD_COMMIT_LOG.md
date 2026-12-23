@@ -8,6 +8,9 @@
 
 | 提交时间 | 仓库 | 提交 | 做了什么 |
 |---|---|---|---|
+| 20:27:04 | 主仓库 | 记录更新 | `Record P2-A volume selection commits and validation`，归档 P2-A 的提交和验证结果。 |
+| 20:27:03 | 主仓库 | `71204d7` | P2-A 生成五个体积选区方法和六项局部操作，更新生成器到 `272ae16`。 |
+| 20:26:47 | 生成器 | `272ae16` | P2-A 同一份 ID 关系可以同时用于整梁和局部选区。 |
 | 20:07:02 | 主仓库 | 记录更新 | `Record Forward ID configuration and hash ID commits and validation`，归档 P0、P1 的提交时间和验证结果。 |
 | 20:06:13 | 主仓库 | `8b3abee` | P1 引入可选 Hash ID 和网格实例名，默认仍按顺序编号。更新生成器到 `c4a3f60`。 |
 | 20:06:03 | 生成器 | `c4a3f60` | P1 增加稳定的哈希编号，处理重复实例、已占用编号和冲突。 |
@@ -37,6 +40,48 @@
 | 14:26:39 | 生成器 | `f3bca31` | 支持 JSON 字段名与合法 Python 参数名双向转换，例如 `lambda` 和 `lambda_`。 |
 
 ## 实现与验证
+
+### 2026-12-22 · P2-A 在网格内选择体积区域
+
+主仓库 `71204d7`，生成器 `272ae16`，分支均为 `forward-api`。
+
+```python
+import polyfem
+
+model = polyfem.model()
+beam = model.mesh(mesh="beam.obj")
+left = beam.volume_axis(axis="-x", position=0.5, relative=True)
+right = beam.volume_axis(axis="+x", position=0.5, relative=True)
+left.material(polyfem.linear_elasticity(E=2000, nu=0.3))
+right.material(polyfem.linear_elasticity(E=1000, nu=0.3))
+left.rhs(value=[0, -2])
+right.rhs(value=[0, -1])
+```
+
+默认模式下，梁预留体 ID 1，左右两块分别拿到 2、3。材料和体力会使用各自区域的 ID。也可以用 `polyfem.model(id_strategy="hash")`。重复选择同一区域沿用原编号。
+
+- **形状从 spec 生成**。[input-spec.json](https://github.com/polyfem/polyfem/blob/836c923cba93772bfc72daeaa42c7e0fcd6ca3e2/json-specs/input-spec.json#L400) 的 `volume_selection` 引用了 [selection.json](https://github.com/polyfem/polyfem/blob/836c923cba93772bfc72daeaa42c7e0fcd6ca3e2/json-specs/selection.json)。生成器读取带 ID 的选区定义，自动生成 `volume_axis`、`volume_box`、`volume_sphere`、`volume_cylinder` 和 `volume_plane`。
+- **六个操作只维护一份**。[ID 配置](generator-config/id_relationships.json) 把 `api` 从 `"body"` 改为 `["body", "volume"]`。`python-from-jse/generator/id_relationships.py` 让整梁和局部区域共用 `material`、`rhs`、`velocity`、`solution`、`acceleration`、`discr_order` 的目标字段。原来的单个名称仍然可用。
+- **防止设置丢失**。[建模层](python/polyfempy/_model_builder.py) 阻止整梁设置和局部选区互相覆盖。[示例生成器](tools/generate_classic_contact_examples.py) 仍按体 ID 处理 `rhs`，避免把它当成面或点的边界条件。
+
+本阶段需要分别指定左右两块的设置。不能先给整梁指定材料，再只改左半边。未实现局部覆盖、条件继承或 P2-D，未修改 C++、Copy 或 Reference。
+
+#### 验证结果 · 2026-12-22 20:22:53（UTC−08:00）
+
+| 检查 | P1 | P2-A |
+|---|---|---|
+| 主仓库 | 626 项通过 | 652 项通过 |
+| 生成器 | 126 项通过 | 127 项通过 |
+| 默认编号，93 个示例 | 92 个完成求解，90 个符合参考值 | 状态全部相同，552 个指标最大绝对差为 0 |
+| Hash ID，93 个示例 | 92 个完成求解，90 个符合参考值 | 状态全部相同，552 个指标最大绝对差为 0 |
+
+主仓库另有 54 个子测试通过，Windows 跳过 2 个其他平台测试。原有 3,847 个可检查的公开签名保持不变。切回 P1 配置后重新生成，9 个文件与原版逐字节相同。新配置只改变了 `builder_api_manifest.json` 和 `handle_methods.py`。在临时 spec 中增加带 `id`、`width` 的 `strip` 后，生成器自动产生了 `volume_strip`，这里只验证了生成能力。
+
+两组示例使用与 P1 相同的 C++ 扩展（PolyFEM `836c923`）、示例 `8c789d5`、单线程、求解器、回归步数和原容差。各组与 P1 同模式相比，93 份配置和后端导出逐字节一致。排除输出目录和日志路径后，送入求解器的输入也一致。最终源码重新导出的输入与实际求解输入逐字节一致。原有三项例外仍是 `static_two_cubes`、`5_cubes_hex` 超出参考容差，以及 `rigid_proxy_screw` 在 Windows 读取 HDF5 的 `weight_triplets` 时类型尺寸不匹配。
+
+**局部选区专项验证**。[测试](tests/test_volume_selections.py) 使用四个三角形组成的方板，左端固定，左右分别设置材料和体力。五种选区搭配两种编号方式，共 10 组静态线弹性解，均与手写分区 JSON 一致（相对容差 `1e-12`，绝对容差 `1e-14`）。另用 Neo-Hookean 材料同时设置六个操作，左右离散阶数为 1 和 2，BDF 步长 0.01，运行 3 步。两种编号下最终 20 个解分量与手写 JSON 的最大绝对差均为 0。
+
+**额外发现**。同一方板的线弹性瞬态实验在 Windows 上退出，代码为 `0xC0000005`。P1 原包配合手写 JSON 也能复现，去掉局部选区、只保留一个体号和全局体力仍会退出。该实验独立于 93 个示例，根因尚未确认。本次未改求解器。完整本地记录在 `build/p2a-volume-1797999028990/results.json`。
 
 ### 2026-12-22 · P1 可选的 Hash ID
 
