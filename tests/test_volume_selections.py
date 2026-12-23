@@ -266,3 +266,131 @@ def test_native_inherited_settings_match_explicit_regions(beam_mesh, strategy, t
     assert np.isfinite(expected).all() and np.abs(expected).max() > 1e-6
     np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=1e-14)
     assert np.max(np.abs(actual - run(True, change_material=False))) > 1e-8
+
+
+@pytest.mark.parametrize("strategy", ["counter", "hash"])
+@pytest.mark.parametrize("settings_first", [True, False])
+def test_automatic_region_cannot_overwrite_a_stored_material(strategy, settings_first):
+    model = polyfem.model(id_strategy=strategy)
+    beam = model.mesh(mesh="tagged.msh")
+    left = beam.volume_axis(**REGIONS["axis"])
+    label = left.selection_ref.backend_id
+    material = polyfem.linear_elasticity(E=1000, nu=0.3, id=[41, label])
+    if settings_first:
+        model.materials([material])
+    left.material(polyfem.linear_elasticity(E=2000, nu=0.3))
+    if not settings_first:
+        model.materials([material])
+    with pytest.raises(ValueError, match=f"volume ID {label}"):
+        model.config()
+
+
+def test_ambiguous_mesh_tags_require_explicit_load_scope():
+    model = polyfem.model()
+    model.materials([polyfem.linear_elasticity(id=42, E=1000, nu=0.3)])
+    for i in range(2):
+        beam = model.mesh(mesh="tagged.msh")
+        beam.rhs(value=[0, -1 - i])
+        beam.volume_axis(**REGIONS["axis"]).material(polyfem.linear_elasticity(E=2000, nu=0.3))
+    with pytest.raises(ValueError, match="multiple meshes"):
+        model.config()
+
+
+def test_stored_tag_equal_to_automatic_body_id_keeps_its_force():
+    model = polyfem.model()
+    beam = model.mesh(mesh="tagged.msh")
+    model.materials([polyfem.linear_elasticity(id=[1, 42], E=1000, nu=0.3)])
+    beam.rhs(value=[0, -1])
+    left = beam.volume_axis(**REGIONS["axis"])
+    left.material(polyfem.linear_elasticity(E=2000, nu=0.3))
+    cfg = model.config().as_dict()
+    assert [r["id"] for r in cfg["geometry"][0]["volume_selection"]] == [2]
+    assert {r["id"] for r in cfg["boundary_conditions"]["rhs"]} == {1, 2, 42}
+
+
+@pytest.fixture
+def tagged_mesh(tmp_path, monkeypatch):
+    if not polyfempy.cpp_backend_available():
+        pytest.skip("C++ backend is unavailable")
+    monkeypatch.chdir(tmp_path)
+    mesh = tmp_path / "tagged.msh"
+    # Two adjacent unit squares with physical tags 41 and 42 in Gmsh 4.1.
+    mesh.write_text(
+        "$MeshFormat\n4.1 0 8\n$EndMeshFormat\n"
+        "$Entities\n0 0 2 0\n1 0 0 0 1 1 0 1 41 0\n2 1 0 0 2 1 0 1 42 0\n$EndEntities\n"
+        "$Nodes\n1 6 1 6\n2 1 0 6\n1 2 3 4 5 6\n"
+        "0 0 0\n1 0 0\n2 0 0\n0 1 0\n1 1 0\n2 1 0\n$EndNodes\n"
+        "$Elements\n2 4 1 4\n2 1 2 2\n1 1 2 5\n2 1 5 4\n"
+        "2 2 2 2\n3 2 3 6\n4 2 6 5\n$EndElements\n"
+    )
+    return str(mesh)
+
+
+@pytest.mark.parametrize("strategy", ["counter", "hash"])
+@pytest.mark.parametrize("local_force", [None, [0, 0]])
+def test_native_body_force_preserves_unselected_mesh_materials(tagged_mesh, strategy, local_force):
+    model = polyfem.model(id_strategy=strategy)
+    model.solver(linear=polyfem.linear(solver="Eigen::SimplicialLDLT"), max_threads=1)
+    beam = model.mesh(mesh=tagged_mesh)
+    beam.surface_axis(axis="-x", position=0).dirichlet(value=[0, 0])
+    model.materials([polyfem.linear_elasticity(id=i, E=e, nu=0.3) for i, e in [(41, 1500), (42, 1000)]])
+    beam.rhs(value=[0, -1])
+    left = beam.volume_axis(**REGIONS["axis"])
+    left.material(polyfem.linear_elasticity(E=2000, nu=0.3))
+    if local_force is not None:
+        left.rhs(value=local_force)
+
+    cfg = model.config()
+    manual = cfg.as_dict()
+    assert manual == model.config().as_dict()
+    assert manual["geometry"][0].pop("volume_selection") == [{"id": left.selection_ref.backend_id, **REGIONS["axis"]}]
+    manual["materials"] = [
+        {"id": 41, "type": "LinearElasticity", "E": 2000, "nu": 0.3},
+        {"id": 42, "type": "LinearElasticity", "E": 1000, "nu": 0.3},
+    ]
+    manual["boundary_conditions"]["rhs"] = [
+        {"id": 41, "value": local_force if local_force is not None else [0, -1]},
+        {"id": 42, "value": [0, -1]},
+    ]
+    expected = polyfempy.solve(cfg=manual).sol
+    assert np.isfinite(expected).all() and np.abs(expected).max() > 1e-6
+    np.testing.assert_allclose(polyfempy.solve(cfg=cfg).sol, expected, rtol=1e-12, atol=1e-14)
+
+
+@pytest.mark.parametrize("rules, split", [
+    ([("-x", 1.5, 2000), ("+x", 0.5, 3000)], 1.5),
+    ([("+x", 0.5, 3000), ("-x", 1.5, 2000)], 0.5),
+    ([("-x", 2 / 3, 2000), ("+x", 2 / 3, 3000)], 1.0),
+    ([("-x", -10, 2000)], None),
+])
+def test_native_first_matching_region_wins(tagged_mesh, rules, split):
+    def run(strategy):
+        model = polyfem.model(id_strategy=strategy)
+        model.solver(linear=polyfem.linear(solver="Eigen::SimplicialLDLT"), max_threads=1)
+        beam = model.mesh(mesh=tagged_mesh)
+        beam.surface_axis(axis="-x", position=0).dirichlet(value=[0, 0])
+        beam.material(polyfem.linear_elasticity(E=1000, nu=0.3))
+        beam.rhs(value=[0, -1])
+        for axis, position, stiffness in rules:
+            region = beam.volume_axis(axis=axis, position=position)
+            region.material(polyfem.linear_elasticity(E=stiffness, nu=0.3))
+        return model.config()
+
+    cfg = run("counter")
+    manual = cfg.as_dict()
+    manual["boundary_conditions"]["rhs"] = [0, -1]
+    if split is None:
+        manual["geometry"][0]["volume_selection"] = 1
+        manual["materials"] = [manual["materials"][0]]
+    else:
+        manual["geometry"][0]["volume_selection"] = [
+            {"id": 51, "axis": "-x", "position": split}, {"id": 52, "axis": "+x", "position": split},
+        ]
+        manual["materials"] = [
+            {"id": 51, "type": "LinearElasticity", "E": 2000, "nu": 0.3},
+            {"id": 52, "type": "LinearElasticity", "E": 3000, "nu": 0.3},
+        ]
+    expected = polyfempy.solve(cfg=manual).sol
+    assert np.isfinite(expected).all() and np.abs(expected).max() > 1e-6
+    for actual in (cfg, run("hash")):
+        np.testing.assert_allclose(polyfempy.solve(cfg=actual).sol, expected, rtol=1e-12, atol=1e-14)

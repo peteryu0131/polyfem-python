@@ -192,6 +192,16 @@ class ModelBuilder(RelationshipBuilder):
         if ("boundary_conditions" in self._config_sections and boundary is not None
                 and _payload_dict(boundary) == self._section_boundary_conditions()):
             del kwargs["boundary_conditions"]
+        # An automatic region and a stored material must not silently share
+        # a label. The backend keeps only the last material for each ID.
+        if self._partial_volume_ids and "materials" in self._config_sections:
+            stored = self._referenced_ids({"materials": self._config_sections["materials"]}, namespace="volume")
+            for binding in self._consumer_lists.get(("materials",), ()):
+                if binding.label in stored and binding.label in self._automatic_volume_ids:
+                    raise ValueError(
+                        f"Automatic volume ID {binding.label} conflicts with a stored material. "
+                        "Choose an unused explicit ID for the volume selection."
+                    )
         return self._assemble_config(
             kwargs,
             defaults={"geometry": self._section_geometry},
@@ -215,10 +225,42 @@ class ModelBuilder(RelationshipBuilder):
             )
             boundary["rhs"] = rhs
 
+    def _preserve_tagged_volumes(self, values, loads):
+        # C++ checks selection rules before the mesh's original tags. A fallback
+        # added only for body.rhs would hide the tags used by stored materials.
+        owners = self._rhs_only_owners.intersection(self._partial_volume_ids)
+        if not owners or "materials" not in values:
+            return
+        tags = self._referenced_ids({"materials": values["materials"]}, namespace="volume")
+        for regions in self._partial_volume_ids.values():
+            tags.difference_update(regions)
+        if tags.issubset(self._volume_defaults.values()):
+            return
+
+        # Material IDs alone cannot tell us which mesh owns a tag.
+        geometry = values["geometry"]
+        if sum(not item.get("is_obstacle") for item in geometry) != 1:
+            raise ValueError(
+                "Cannot assign body.rhs to mesh material IDs across multiple meshes. "
+                "Use model.rhs for a uniform load or set explicit volume selections."
+            )
+        owner, = owners
+        base = self._volume_defaults[owner]
+        mesh = next(item for item in geometry if not item.get("is_obstacle"))
+        mesh[self._volume_field].pop()  # Remove only the generated fallback.
+        # A stored tag can have the same number as the automatic body ID.
+        # Keep it in the load list along with all other non-local material IDs.
+        for index, entry in enumerate(loads):
+            if entry["id"] == base:
+                loads[index:index + 1] = [{**entry, "id": tag} for tag in sorted(tags)]
+                break
+
     def _export_body_rhs(self, values, defaulted):
         if not self._consumer_lists.get(("boundary_conditions", "rhs")):
             return
         loads = values["boundary_conditions"]["rhs"]
+        if "geometry" in defaulted:
+            self._preserve_tagged_volumes(values, loads)
         vector = None
         for entry in loads:
             value = entry.get("value")
