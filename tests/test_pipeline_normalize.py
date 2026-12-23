@@ -412,7 +412,7 @@ class CanonicalSolverSettingsTests(unittest.TestCase):
 
     def test_common_nulls_and_file_paths_follow_the_input_profile(self):
         with tempfile.TemporaryDirectory() as tmp:
-            folder = Path(tmp)
+            folder = Path(tmp).resolve()
             (folder / "beam.msh").touch()
             payload = {
                 "geometry": [{"mesh": "beam.msh"}], "common": "shared.json",
