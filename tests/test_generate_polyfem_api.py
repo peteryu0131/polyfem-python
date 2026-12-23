@@ -384,9 +384,7 @@ def test_curve_load_extension_from_spec_and_relationships(tmp_path, monkeypatch)
     schema_file.write_text(json.dumps(schema), encoding="utf-8")
     rules_file = config_dir / "id_relationships.json"
     rules = json.loads(rules_file.read_text(encoding="utf-8"))
-    rules["relationships"].append({"namespace": "curve", "producer": "geometry[*].curve_selection",
-                                   "consumer": "boundary_conditions.curve_loads[*].id",
-                                   "builder_api": "curve.line_load", "status": "required"})
+    rules["curve"]["methods"] = {"line_load": "boundary_conditions.curve_loads[*].id"}
     rules_file.write_text(json.dumps(rules), encoding="utf-8")
     (command, cwd, _), = workflow.workflow_steps(False, schema_file=schema_file, include_spec_dirs=[specs, solver_specs])
     subprocess.run(command, cwd=cwd, check=True)

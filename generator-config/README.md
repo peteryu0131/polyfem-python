@@ -4,7 +4,7 @@ The API generator reads these project settings during generation.
 
 - `builder.json` selects the PolyFEM builder, its extra helpers and the spec paths to exclude.
 - `api_aliases.json` defines public names, field aliases and configuration shortcuts.
-- `id_relationships.json` connects geometry IDs to materials, boundary conditions and contact settings. Its `id_groups` also defines which selection types share IDs.
+- `id_relationships.json` connects geometry IDs to materials and physical conditions. It also says which selections share an ID counter.
 
 The generic generator lives in the `python-from-jse/` submodule.
 
@@ -68,9 +68,25 @@ and its ID, and the selection spec defines the `axis` variant and its arguments.
 Together they generate `surface_axis(...)`. Adding a named selection variant
 with that ID generates its helper on the next run.
 
-Each relationship namespace gets its own ID group by default. The project
-declares that surface and point share a group and must expose matching methods.
-It also reserves curve IDs, which have no corresponding consumer relationship.
+Read [id_relationships.json](id_relationships.json) by selection type.
+Each `producer` names the geometry field where the ID comes from. Each entry
+in `methods` maps a Python method to the JSON field that receives the ID.
+
+- `volume` uses `"api": "body"` so `beam.material(steel)` writes the beam's
+  volume ID to `materials[*].id`. The six methods share one producer.
+- `surface` has `"whole_selection": true` to enable `surface_all()`. Two meshes
+  can use the same ID with `second.surface_all(same_as=first_surface)`.
+- `point` reuses the surface methods through `same_methods_as`. It keeps its
+  own producer. Add a supported boundary condition once under `surface.methods`
+  to generate it for both surfaces and points.
+- `curve` reserves IDs already present in the geometry. It has no methods yet.
+
+`"shared_id_counters": [["surface", "point"]]` makes the first surface and
+the next point get different automatic IDs, e.g. 1 and 2. Volumes count
+separately from 1. Sharing methods alone does not link the counters.
+Run `python tools/generate_polyfem_api.py` from the repo root after edits.
+The generator still reads the earlier list and `relationships` formats.
+
 The builder can customize a root section through a private `_section_<name>`
 method. That method is exposed only when the section exists in the spec.
 `builder.source_root` points to the package source relative to `builder.json`,

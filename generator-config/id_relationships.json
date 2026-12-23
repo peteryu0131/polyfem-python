@@ -1,66 +1,34 @@
 {
-  "whole_selections": ["surface"],
-  "id_groups": {
-    "boundary": {"members": ["surface", "point"], "same_methods": true},
-    "curve": {"producer": "geometry[*].curve_selection"}
-  },
-  "relationships": [
-    {
-      "namespace": "volume",
-      "producer": "geometry[*].volume_selection",
-      "consumer": "boundary_conditions.rhs[*].id",
-      "builder_api": "body.rhs",
-      "status": "required"
-    },
-    {
-      "namespace": "volume",
-      "producer": "geometry[*].volume_selection",
-      "consumer": "materials[*].id",
-      "builder_api": "body.material",
-      "status": "required"
-    },
-    {
-      "namespace": "volume",
-      "producer": "geometry[*].volume_selection",
-      "consumer": "initial_conditions.velocity[*].id",
-      "builder_api": "body.velocity",
-      "status": "required"
-    },
-    {
-      "namespace": "volume",
-      "producer": "geometry[*].volume_selection",
-      "consumer": "initial_conditions.solution[*].id",
-      "builder_api": "body.solution",
-      "status": "required"
-    },
-    {
-      "namespace": "volume",
-      "producer": "geometry[*].volume_selection",
-      "consumer": "initial_conditions.acceleration[*].id",
-      "builder_api": "body.acceleration",
-      "status": "required"
-    },
-    {
-      "namespace": "volume",
-      "producer": "geometry[*].volume_selection",
-      "consumer": "space.discr_order[*].id",
-      "builder_api": "body.discr_order",
-      "status": "required"
-    },
-    {
-      "producers": {
-        "surface": "geometry[*].surface_selection",
-        "point": "geometry[*].point_selection"
-      },
-      "methods": {
-        "dirichlet": "boundary_conditions.dirichlet_boundary[*].id",
-        "neumann": "boundary_conditions.neumann_boundary[*].id",
-        "normal_aligned_neumann": "boundary_conditions.normal_aligned_neumann_boundary[*].id",
-        "pressure": "boundary_conditions.pressure_boundary[*].id",
-        "pressure_cavity": "boundary_conditions.pressure_cavity[*].id",
-        "obstacle_displacement": "boundary_conditions.obstacle_displacements[*].id"
-      },
-      "status": "required"
+  "volume": {
+    "producer": "geometry[*].volume_selection",
+    "api": "body",
+    "methods": {
+      "rhs": "boundary_conditions.rhs[*].id",
+      "material": "materials[*].id",
+      "velocity": "initial_conditions.velocity[*].id",
+      "solution": "initial_conditions.solution[*].id",
+      "acceleration": "initial_conditions.acceleration[*].id",
+      "discr_order": "space.discr_order[*].id"
     }
-  ]
+  },
+  "surface": {
+    "producer": "geometry[*].surface_selection",
+    "whole_selection": true,
+    "methods": {
+      "dirichlet": "boundary_conditions.dirichlet_boundary[*].id",
+      "neumann": "boundary_conditions.neumann_boundary[*].id",
+      "normal_aligned_neumann": "boundary_conditions.normal_aligned_neumann_boundary[*].id",
+      "pressure": "boundary_conditions.pressure_boundary[*].id",
+      "pressure_cavity": "boundary_conditions.pressure_cavity[*].id",
+      "obstacle_displacement": "boundary_conditions.obstacle_displacements[*].id"
+    }
+  },
+  "point": {
+    "producer": "geometry[*].point_selection",
+    "same_methods_as": "surface"
+  },
+  "curve": {
+    "producer": "geometry[*].curve_selection"
+  },
+  "shared_id_counters": [["surface", "point"]]
 }
