@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, cast
 from .generated_api import handle_methods
 from .generated_api.relationship_store import (
     MISSING as _MISSING, BindingHandle, RelationshipBuilder, SelectionHandle as SelectionHandle, WholeSelectionOwner,
-    SelectionRef, set_payload_field, _bind_payload_from_call, _payload_dict, _Record, _snapshot,
+    SelectionRef, set_payload_field, _bind_payload_from_call, _parse_list_item_consumer, _payload_dict, _Record, _snapshot,
 )
 
 # At runtime the builder assembles these method groups from each model's rules.
@@ -26,7 +26,8 @@ class ModelBuilder(RelationshipBuilder):
         self._keep_volume_selections = keep_volume_selections
         self._automatic_volume_ids = set()
         self._partial_volume_ids = {}
-        self._rhs_only_volume_ids = {}
+        self._volume_defaults = {}
+        self._rhs_only_owners = set()
         self._rhs = _MISSING
 
     def body(self):
@@ -76,8 +77,8 @@ class ModelBuilder(RelationshipBuilder):
         body = self._body_type(self, owner_id, volume_ref)
         if volume_selection is None:
             self._automatic_volume_ids.add(volume_ref.backend_id)
-            if self._keep_volume_selections:
-                body.keep_volume_selection()
+        if volume_selection is not None or self._keep_volume_selections:
+            body.keep_volume_selection()
         return body
 
     def _check_geometry_id(self, namespace, label):
@@ -89,32 +90,90 @@ class ModelBuilder(RelationshipBuilder):
 
     def _add_selection(self, owner_id, namespace, field, fields, *, append, id_field="id", class_path=None):
         label = fields.get(id_field)
-        if namespace == "volume":
-            # A body-only RHS may not have written the whole-volume ID yet.
-            if owner_id in self._rhs_only_volume_ids:
-                raise ValueError("Cannot mix body.rhs with partial volumes. Set rhs on each volume.")
-            if type(label) is int:
-                self._check_geometry_id(namespace, label)
+        if namespace == "volume" and type(label) is int:
+            self._check_geometry_id(namespace, label)
         selection = super()._add_selection(
             owner_id, namespace, field, fields, append=append, id_field=id_field, class_path=class_path,
         )
         if namespace == "volume":
-            ids = self._partial_volume_ids.setdefault(owner_id, set())
+            ids = self._partial_volume_ids.setdefault(owner_id, [])
             assigned = selection.selection_ref.backend_id
             # Re-selecting a manually tagged region must leave its ID explicit.
-            if label is None and assigned not in ids:
-                self._automatic_volume_ids.add(assigned)
-            ids.add(assigned)
+            if assigned not in ids:
+                ids.append(assigned)
+                if label is None:
+                    self._automatic_volume_ids.add(assigned)
         return selection
+
+    def _write_selection_field(self, owner_id, field, payload, *, append):
+        # An explicit whole-body ID still lives on the original mesh descriptor.
+        # Keep it as the fallback and write the first region on the model record.
+        if field == self._volume_field and owner_id in self._volume_defaults:
+            mesh = self._records[owner_id]
+            if type(_payload_dict(mesh).get(field)) is int:
+                set_payload_field(mesh, field, [payload] if append else payload)
+                return
+        super()._write_selection_field(owner_id, field, payload, append=append)
 
     def _section_geometry(self):
         geometry = []
         for owner_id, mesh in self._records.items():
             item = _snapshot(mesh)
-            if owner_id in self._rhs_only_volume_ids:
-                item[self._volume_field] = self._rhs_only_volume_ids[owner_id]
+            if owner_id in self._volume_defaults:
+                label = self._volume_defaults[owner_id]
+                if owner_id in self._partial_volume_ids:
+                    # C++ takes the first match. The last rule starts at the mesh's
+                    # minimum x and covers every remaining cell in both 2D and 3D.
+                    regions = item[self._volume_field]
+                    if not isinstance(regions, list):
+                        regions = [regions]
+                    fallback = self._api.volume_selection_axis(id=label, axis="+x", position=0, relative=True)
+                    item[self._volume_field] = [*regions, fallback.as_dict()]
+                else:
+                    item[self._volume_field] = label
             geometry.append(item)
         return geometry
+
+    def merge_section(self, name, explicit=_MISSING):
+        section = super().merge_section(name, explicit)
+        if not self._partial_volume_ids or not self._volume_defaults:
+            return section
+        # The manifest supplies the ID paths for both body and region bindings.
+        # Work on the exported records so a later local setting can replace a default.
+        consumers = {r["consumer"] for r in self._relationships_by_api.values() if r["namespace"] == "volume"}
+        for consumer in consumers:
+            path, key = _parse_list_item_consumer(consumer)
+            if path[0] != name:
+                continue
+            records = section
+            for field in path[1:]:
+                records = records.get(field) if isinstance(records, dict) else None
+            if isinstance(records, list) and all(isinstance(r, dict) for r in records):
+                self._inherit_volume_settings(records, key, path)
+        return section
+
+    def _inherit_volume_settings(self, records, key, path):
+        by_id = {}
+        for record in records:
+            labels = record.get(key, [])
+            for label in labels if isinstance(labels, list) else [labels]:
+                by_id.setdefault(label, []).append(record)
+        for owner, regions in self._partial_volume_ids.items():
+            if owner not in self._volume_defaults:
+                continue
+            for default in by_id.get(self._volume_defaults[owner], ()):
+                for label in regions:
+                    local = by_id.get(label, ())
+                    space = default.get("fe_space", -1)
+                    if any(r.get("fe_space", -1) in (-1, space) for r in local):
+                        continue
+                    inherited = {**default, key: label}
+                    # C++ takes the last matching order, but the first matching
+                    # initial condition or load. Keep a space-specific override first in priority.
+                    if local and space == -1 and path == ("space", "discr_order"):
+                        records.insert(records.index(local[0]), inherited)
+                    else:
+                        records.append(inherited)
 
     def _section_boundary_conditions(self, **kwargs):
         """Save keyword settings and keep the legacy dictionary return value."""
@@ -191,12 +250,12 @@ class ModelBuilder(RelationshipBuilder):
             return
 
         values["boundary_conditions"]["rhs"] = vector
-        if "geometry" in defaulted and self._rhs_only_volume_ids:
+        if "geometry" in defaulted and self._rhs_only_owners:
             # Only omit tags introduced for the RHS itself. Raw config sections
             # can also refer to these IDs without going through a body handle.
             referenced_ids = shared_ids | self._referenced_ids(values, namespace="volume", exclude={"body.rhs"})
             for owner_id, item in zip(self._records, geometry):
-                if owner_id in self._rhs_only_volume_ids and item[self._volume_field] not in referenced_ids:
+                if owner_id in self._rhs_only_owners and item[self._volume_field] not in referenced_ids:
                     del item[self._volume_field]
 
     @property
@@ -249,21 +308,16 @@ class BodyHandle(WholeSelectionOwner, BodyHandleMethods):
     def _whole_volume(self):
         ref = self._require_mesh()
         if self.owner_id in self._model._partial_volume_ids:
-            raise ValueError("This body has partial volumes. Bind settings to each volume directly.")
+            raise ValueError("same_volume_as requires a single volume, but this body has partial volumes.")
         return ref
-
-    def _binding_target(self, api):
-        if self._model._relationship_for(api)["namespace"] == "volume":
-            self._whole_volume()
-        return super()._binding_target(api)
 
     def _binding_applied(self, api, target):
         if target is not self:
             return
         if api == "body.rhs":
-            mesh = self._model._records[self.owner_id]
-            if self._model._volume_field not in _payload_dict(mesh):
-                self._model._rhs_only_volume_ids[self.owner_id] = self.selection_ref.backend_id
+            if self.owner_id not in self._model._volume_defaults:
+                self._model._volume_defaults[self.owner_id] = self.selection_ref.backend_id
+                self._model._rhs_only_owners.add(self.owner_id)
         else:
             self.keep_volume_selection()
 
@@ -279,10 +333,8 @@ class BodyHandle(WholeSelectionOwner, BodyHandleMethods):
 
     def keep_volume_selection(self) -> None:
         """Write this body's assigned volume ID to its geometry on export."""
-        volume_ref = self._whole_volume()
-        geometry = self._model._records[self.owner_id]
-        set_payload_field(geometry, self._model._volume_field, volume_ref.backend_id)
-        self._model._rhs_only_volume_ids.pop(self.owner_id, None)
+        self._model._volume_defaults[self.owner_id] = self._require_mesh().backend_id
+        self._model._rhs_only_owners.discard(self.owner_id)
 
     def _require_mesh(self) -> SelectionRef:
         if self.owner_id is None or self.volume_ref is None:

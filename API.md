@@ -147,18 +147,23 @@ Use `volume_axis`, `volume_box`, `volume_sphere`, `volume_cylinder` or
 ```python
 model = polyfem.model()
 beam = model.mesh(mesh="beam.obj")
+beam.material(polyfem.linear_elasticity(E=1000, nu=0.3))
+beam.rhs(value=[0, -1])
+
 left = beam.volume_axis(axis="-x", position=0.5, relative=True)
-right = beam.volume_axis(axis="+x", position=0.5, relative=True)
 left.material(polyfem.linear_elasticity(E=2000, nu=0.3))
-right.material(polyfem.linear_elasticity(E=1000, nu=0.3))
-left.rhs(value=[0, -2])
-right.rhs(value=[0, -1])
 ```
 
-The builder assigns each region a volume ID and uses it for that region's
-settings. Define both regions explicitly. Whole-body settings and partial
-volumes cannot be combined on the same mesh. Partial volumes do not inherit
-settings from the body. Leave `keep_volume_selections` off for this workflow.
+The left half uses E = 2000. The rest of the beam keeps E = 1000. Both
+regions have the same body force. To remove that force from the left half,
+call `left.rhs(value=[0, 0])`.
+
+Each region has a volume ID. When you call `model.config()`, the builder
+fills in missing settings from the body, including initial conditions and
+discretization order. A region's own settings take priority regardless of
+call order. You can still define each region explicitly without body defaults.
+Use `beam.rhs(...)` for a body force that individual regions can override.
+`model.rhs(...)` sets a global force and cannot be mixed with per-ID forces.
 
 ## All or part of a boundary
 
