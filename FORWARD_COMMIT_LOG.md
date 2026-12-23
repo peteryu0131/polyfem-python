@@ -8,6 +8,8 @@
 
 | 提交时间 | 仓库 | 提交 | 做了什么 |
 |---|---|---|---|
+| 21:03:14 | 主仓库 | 记录更新 | `Record P2-D volume selection fixes and backend validation`，归档 P2-D 的提交和验证结果。 |
+| 21:02:57 | 主仓库 | `9dadcc7` | P2-D 保留网格原有材料分区，检测自动体 ID 与已配置材料的冲突。 |
 | 20:45:45 | 主仓库 | 记录更新 | `Record P2-B and P2-C volume overrides and validation`，归档 P2-B、P2-C 的提交和验证结果。 |
 | 20:45:31 | 主仓库 | `e4b7672` | P2-B、P2-C 局部材料优先，未指定的物理条件沿用整梁设置。 |
 | 20:27:04 | 主仓库 | 记录更新 | `Record P2-A volume selection commits and validation`，归档 P2-A 的提交和验证结果。 |
@@ -42,6 +44,62 @@
 | 14:26:39 | 生成器 | `f3bca31` | 支持 JSON 字段名与合法 Python 参数名双向转换，例如 `lambda` 和 `lambda_`。 |
 
 ## 实现与验证
+
+### 2026-12-22 · P2-D 体积选区的特殊情况
+
+主仓库 `9dadcc7`，生成器 `272ae16`，PolyFEM `836c923`。先用真实 C++ 后端复现，再改 [Python 建模层](python/polyfempy/_model_builder.py) 和 [回归测试](tests/test_volume_selections.py)。编号算法、生成器和 C++ 保持原样。
+
+#### 修复了什么
+
+用一个 Gmsh 4.1 文件表示相邻的两个单位方格，每格两个三角形，原始材料编号分别是 41 和 42。左端固定，线弹性材料的泊松比为 0.3。把左边的 E 从 1500 改成 2000，右边保留 E = 1000。
+
+```python
+import polyfem
+
+model = polyfem.model()
+beam = model.mesh(mesh="tagged.msh")
+model.materials([polyfem.linear_elasticity(id=i, E=e, nu=0.3)
+                 for i, e in [(41, 1500), (42, 1000)]])
+beam.surface_axis(axis="-x", position=0).dirichlet(value=[0, 0])
+beam.rhs(value=[0, -1])
+left = beam.volume_axis(axis="-x", position=0.5, relative=True)
+left.material(polyfem.linear_elasticity(E=2000, nu=0.3))
+cfg = model.config()
+```
+
+- **整梁体力盖掉已有材料分区**。原来只要调用 `beam.rhs(...)`，导出时就会在局部选区后面加一条覆盖整梁的规则。右边从 42 变成了 1，后端报告找不到材料。现在，单个可变形网格有额外的材料编号时，移除只为体力添加的整梁规则，按材料编号写入体力。左侧仍可单独设为零。显式指定的整梁材料或保留整梁编号的要求继续生效。
+- **自动编号与材料表撞号**。把网格右边的编号设成左侧自动得到的 2，原来求解能完成，但完整解与手写分区的最大绝对差为 `8.84 × 10⁻⁴`。[C++ 按编号存放材料](https://github.com/polyfem/polyfem/blob/836c923cba93772bfc72daeaa42c7e0fcd6ca3e2/src/polyfem/assembler/Assembler.cpp#L202-L245)，后写的材料会覆盖前一份。现在有局部选区时，若自动绑定的材料与 `model.materials(...)` 中的编号冲突，`config()` 会报出编号。给局部选区显式指定未使用的 `id=888` 后，两种编号模式的完整解都与手写分区一致。
+
+**适用范围**。Python 只检查配置里能看到的材料编号，不扫描网格文件。多个可变形网格共用材料表时，如果无法判断额外的编号属于哪一根梁，导出会提示明确指定选区。若所有梁都受相同的体力，可以直接用 `model.rhs(...)`。
+
+#### 哪些继续交给 C++
+
+[GeometryLoader.cpp](https://github.com/polyfem/polyfem/blob/836c923cba93772bfc72daeaa42c7e0fcd6ca3e2/src/polyfem/mesh/GeometryLoader.cpp#L281-L297) 按顺序检查每个单元，采用第一条命中的规则，最后才查原始网格编号。[轴向条件](https://github.com/polyfem/polyfem/blob/836c923cba93772bfc72daeaa42c7e0fcd6ca3e2/src/polyfem/utils/Selection.cpp#L251-L265) 包含恰好落在分界线上的点。
+
+| 真实后端实验 | 观察结果 |
+|---|---|
+| 两个选区重叠，交换创建顺序 | 先选左边和先选右边的最大绝对位移分量分别为 0.00533951 和 0.00470033，各自与第一条规则优先的手写分区一致 |
+| 单元中心恰好在 x = 2/3 的分界线上 | 第一条命中的规则生效 |
+| 选取 x ≤ −10，网格范围为 [0, 2] | 没有单元被选中，结果与只设整梁材料一致 |
+| 同一网格加载两次，第二根沿 y 平移 2 | 两根梁分别设置材料和体力，与独立指定各区编号的手写配置一致 |
+| 网格原有 41、42 两种材料，只给左边换材料 | 右边保留 42，整梁体力和局部零体力两种情况都与手写分区一致 |
+
+以上实验使用单线程和 `Eigen::SimplicialLDLT`。默认编号与 Hash ID 分别对照手写 JSON，18 组完整解最大绝对差均为 0。另复跑 P2-B/C 的 16 组二维、2 组三维对照，最大绝对差均为 0。
+
+#### 与 P2-B/C 的回归对比 · 2026-12-22 20:58:41（UTC−08:00）
+
+| 检查 | P2-B/C | P2-D |
+|---|---|---|
+| 主仓库 | 663 项通过 | 677 项通过，另有 54 个子测试通过，2 项非 Windows 测试跳过 |
+| 生成器 | 127 项通过 | 127 项通过，9 个生成文件逐字节一致，3,847 个可检查的公开签名不变 |
+| 默认编号，93 个示例 | 92 个求解完成，90 个符合参考值 | 状态全部一致，552 个指标最大绝对差为 0 |
+| Hash ID，93 个示例 | 92 个求解完成，90 个符合参考值 | 状态全部一致，552 个指标最大绝对差为 0 |
+
+沿用 P2-B/C 的 C++ 扩展、示例 `8c789d5`、回归步数、求解器和容差。示例求解与排查同时进行，最后用修复后的源码重新导出两套输入，逐字节核对全部 186 份实际求解输入。与 P2-B/C 对比时只忽略运行目录和日志路径。
+
+提交前核对了本次源码和测试文件的校验值，并用同一 C++ 扩展复跑选区测试，50 项全部通过。
+
+原有三项例外未变。`static_two_cubes`、`5_cubes_hex` 超出参考容差，`rigid_proxy_screw` 在 Windows 读取 HDF5 的 `weight_triplets` 时类型尺寸不匹配。本地报告保存在 `build/p2d-volume-1798001304887/results.json`。
 
 ### 2026-12-22 · P2-B 和 P2-C 局部材料覆盖与条件继承
 
