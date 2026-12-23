@@ -138,6 +138,28 @@ body.discr_order(order=1)
 
 The returned body connects these settings to its mesh. The builder writes the volume ID when a body-level setting needs it. Creating a mesh alone preserves its existing volume tags.
 
+## Select volumes inside a mesh
+
+Use `volume_axis`, `volume_box`, `volume_sphere`, `volume_cylinder` or
+`volume_plane` to select elements. Each region accepts `material`, `rhs`,
+`velocity`, `solution`, `acceleration` and `discr_order`.
+
+```python
+model = polyfem.model()
+beam = model.mesh(mesh="beam.obj")
+left = beam.volume_axis(axis="-x", position=0.5, relative=True)
+right = beam.volume_axis(axis="+x", position=0.5, relative=True)
+left.material(polyfem.linear_elasticity(E=2000, nu=0.3))
+right.material(polyfem.linear_elasticity(E=1000, nu=0.3))
+left.rhs(value=[0, -2])
+right.rhs(value=[0, -1])
+```
+
+The builder assigns each region a volume ID and uses it for that region's
+settings. Define both regions explicitly. Whole-body settings and partial
+volumes cannot be combined on the same mesh. Partial volumes do not inherit
+settings from the body. Leave `keep_volume_selections` off for this workflow.
+
 ## All or part of a boundary
 
 Apply a condition directly to the body to select its entire outer boundary.

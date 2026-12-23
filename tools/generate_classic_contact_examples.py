@@ -56,6 +56,9 @@ def boundary_methods_from_manifest(manifest: dict) -> dict[str, tuple[str, str]]
         target = re.fullmatch(r"boundary_conditions\.(\w+)\[\*\]\.(\w+)", relation["consumer"])
         if target:
             section, id_field = target.groups()
+            # RHS lives in boundary_conditions but binds to volume IDs, not boundary IDs.
+            if section == "rhs":
+                continue
             methods[section] = (method, id_field)
     # Keep calls in the spec's field order, including when a model mixes boundary conditions.
     return {

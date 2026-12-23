@@ -25,6 +25,7 @@ class ModelBuilder(RelationshipBuilder):
         self._volume_field = self._producer_field("geometry[*]", "volume")
         self._keep_volume_selections = keep_volume_selections
         self._automatic_volume_ids = set()
+        self._partial_volume_ids = {}
         self._rhs_only_volume_ids = {}
         self._rhs = _MISSING
 
@@ -48,7 +49,7 @@ class ModelBuilder(RelationshipBuilder):
                 raise ValueError("same_volume_as requires a body from this model")
             if self._volume_field in values or values.get("is_obstacle"):
                 raise ValueError("Specify one volume group on a deformable geometry")
-            values[self._volume_field] = same_volume_as.selection_ref.backend_id
+            values[self._volume_field] = same_volume_as._whole_volume().backend_id
             if record is not None:
                 set_payload_field(record, self._volume_field, values[self._volume_field])
 
@@ -82,9 +83,29 @@ class ModelBuilder(RelationshipBuilder):
     def _check_geometry_id(self, namespace, label):
         if namespace == "volume" and label in self._automatic_volume_ids:
             raise ValueError(
-                f"volume ID {label} is already assigned automatically to another body. "
-                "Choose a different ID or use same_volume_as to share its volume."
+                f"volume ID {label} is already assigned automatically. "
+                "Choose a different ID or use same_volume_as to share a whole volume."
             )
+
+    def _add_selection(self, owner_id, namespace, field, fields, *, append, id_field="id", class_path=None):
+        label = fields.get(id_field)
+        if namespace == "volume":
+            # A body-only RHS may not have written the whole-volume ID yet.
+            if owner_id in self._rhs_only_volume_ids:
+                raise ValueError("Cannot mix body.rhs with partial volumes. Set rhs on each volume.")
+            if type(label) is int:
+                self._check_geometry_id(namespace, label)
+        selection = super()._add_selection(
+            owner_id, namespace, field, fields, append=append, id_field=id_field, class_path=class_path,
+        )
+        if namespace == "volume":
+            ids = self._partial_volume_ids.setdefault(owner_id, set())
+            assigned = selection.selection_ref.backend_id
+            # Re-selecting a manually tagged region must leave its ID explicit.
+            if label is None and assigned not in ids:
+                self._automatic_volume_ids.add(assigned)
+            ids.add(assigned)
+        return selection
 
     def _section_geometry(self):
         geometry = []
@@ -225,6 +246,17 @@ class BodyHandle(WholeSelectionOwner, BodyHandleMethods):
     def selection_ref(self):
         return self._require_mesh()
 
+    def _whole_volume(self):
+        ref = self._require_mesh()
+        if self.owner_id in self._model._partial_volume_ids:
+            raise ValueError("This body has partial volumes. Bind settings to each volume directly.")
+        return ref
+
+    def _binding_target(self, api):
+        if self._model._relationship_for(api)["namespace"] == "volume":
+            self._whole_volume()
+        return super()._binding_target(api)
+
     def _binding_applied(self, api, target):
         if target is not self:
             return
@@ -247,7 +279,7 @@ class BodyHandle(WholeSelectionOwner, BodyHandleMethods):
 
     def keep_volume_selection(self) -> None:
         """Write this body's assigned volume ID to its geometry on export."""
-        volume_ref = self._require_mesh()
+        volume_ref = self._whole_volume()
         geometry = self._model._records[self.owner_id]
         set_payload_field(geometry, self._model._volume_field, volume_ref.backend_id)
         self._model._rhs_only_volume_ids.pop(self.owner_id, None)

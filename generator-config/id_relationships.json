@@ -1,7 +1,7 @@
 {
   "volume": {
     "producer": "geometry[*].volume_selection",
-    "api": "body",
+    "api": ["body", "volume"],
     "methods": {
       "rhs": "boundary_conditions.rhs[*].id",
       "material": "materials[*].id",

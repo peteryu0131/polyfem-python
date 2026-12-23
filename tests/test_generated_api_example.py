@@ -361,6 +361,14 @@ def test_generated_example_retains_source_volume_labels(labels, use_automatic_id
     assert exported["boundary_conditions"]["rhs"] == [0, -1]
 
 
+def test_example_renderer_keeps_volume_rhs_out_of_boundary_bindings():
+    from tools import generate_classic_contact_examples as script
+
+    manifest = script.read_builder_manifest(polyfem)
+    assert "rhs" in manifest["selection_methods"]["volume"]
+    assert "rhs" not in script.boundary_methods_from_manifest(manifest)
+
+
 def test_example_renderer_picks_up_a_new_boundary_relationship(monkeypatch):
     from tools import generate_classic_contact_examples as script
 

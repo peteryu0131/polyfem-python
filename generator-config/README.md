@@ -72,8 +72,10 @@ Read [id_relationships.json](id_relationships.json) by selection type.
 Each `producer` names the geometry field where the ID comes from. Each entry
 in `methods` maps a Python method to the JSON field that receives the ID.
 
-- `volume` uses `"api": "body"` so `beam.material(steel)` writes the beam's
-  volume ID to `materials[*].id`. The six methods share one producer.
+- `volume` uses `"api": ["body", "volume"]`. The six methods use the same
+  mapping on a whole body and on a selected region. For example, calling
+  `left.material(steel)` on a region created with `beam.volume_axis(...)`
+  writes that region's ID to `materials[*].id`. The spec supplies the shapes.
 - `surface` has `"whole_selection": true` to enable `surface_all()`. Two meshes
   can use the same ID with `second.surface_all(same_as=first_surface)`.
 - `point` reuses the surface methods through `same_methods_as`. It keeps its
