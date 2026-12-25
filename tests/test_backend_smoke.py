@@ -208,3 +208,36 @@ def test_backend_forward_solve_smoke(tmp_path, pytestconfig):
     for key, expected_value in expected_metrics.items():
         assert key in actual_metrics
         assert abs(actual_metrics[key] - expected_value) <= margin
+
+
+def test_transient_linear_elasticity(tmp_path, pytestconfig):
+    package_dir = pytestconfig.getoption("backend_package_dir")
+    if package_dir is None:
+        pytest.skip("Select the build to test with --backend-package-dir; no backend is chosen automatically.")
+
+    # Run in a child so a native crash fails this test without terminating pytest.
+    example = Path(__file__).resolve().parents[1] / "examples/quickstart/transient_elasticity.py"
+    result = _run_backend(package_dir, [str(example)], cwd=tmp_path, action="""
+import runpy
+import numpy as np
+solution = runpy.run_path(args[0])["main"]().sol
+np.save("displacement.npy", solution)
+""")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    # Four P1 triangles, fixed corners. Only the center's vertical DOF is loaded.
+    # PolyFEM negates the assembled RHS, so the center load is -(-1) * area / 3.
+    mass, load, dt = 1 / 6, 1 / 3, 0.01
+    mu = 1000 / (2 * (1 + 0.3))
+    lam = 1000 * 0.3 / (1 - 0.3**2)  # plane stress
+    stiffness = 2 * (lam + 3 * mu)
+    u = v = 0.0
+    for _ in range(5):  # BDF1 from rest
+        next_u = (mass * (u + dt * v) + dt**2 * load) / (mass + dt**2 * stiffness)
+        v = (next_u - u) / dt
+        u = next_u
+
+    displacement = np.load(tmp_path / "displacement.npy").reshape(-1, 2)
+    expected = np.zeros((5, 2))
+    expected[-1, 1] = u
+    np.testing.assert_allclose(displacement[displacement[:, 1].argsort()], expected, rtol=1e-10, atol=1e-14)

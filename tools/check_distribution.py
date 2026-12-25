@@ -25,7 +25,8 @@ PACKAGE_FILES = {
 }
 SOURCE_FILES = {
     "pyproject.toml", "CMakeLists.txt", "LICENSE", "README.md", "INSTALL.md", "API.md",
-    "cmake/recipes/polyfem.cmake", "cmake/recipes/nanobind.cmake", "cmake/recipes/libigl.cmake",
+    "cmake/recipes/polyfem.cmake", "cmake/recipes/polyfem_transient.cmake",
+    "cmake/recipes/nanobind.cmake", "cmake/recipes/libigl.cmake",
     "src/binding.cpp", "src/mesh/mesh.cpp", "src/state/state.cpp", "polyfem/CMakeLists.txt", "polyfem/LICENSE",
     "polyfem/json-specs/input-spec.json", "python-from-jse/LICENSE",
     "python/polyfem/__init__.py", "tools/check_installed_package.py",

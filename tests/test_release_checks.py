@@ -42,9 +42,13 @@ def source_files():
 def test_source_archive_requires_quickstart_mesh_and_builder():
     names = source_files()
     check_files(names, wheel=False)
-    for name in ["examples/quickstart/beam.obj", "python/polyfempy/_model_builder.py", "cmake/recipes/polyfem.cmake"]:
-        with pytest.raises(ValueError, match="Missing distribution files"):
+    for name in [
+        "examples/quickstart/beam.obj", "python/polyfempy/_model_builder.py",
+        "cmake/recipes/polyfem.cmake", "cmake/recipes/polyfem_transient.cmake",
+    ]:
+        with pytest.raises(ValueError, match="Missing distribution files") as error:
             check_files(names - {name}, wheel=False)
+        assert name in str(error.value)
 
 
 @pytest.mark.parametrize("path", [

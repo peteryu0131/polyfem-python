@@ -125,6 +125,7 @@ endif()
 # dependencies
 set(POLYFEM_WITH_TESTS OFF CACHE BOOL "Build PolyFEM tests")
 include(polyfem)
+include(polyfem_transient)
 
 # This executable embeds schemas at build time. Only runtime binaries belong in the wheel.
 if(TARGET jse_embed_spec_tool)
