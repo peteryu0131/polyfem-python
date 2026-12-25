@@ -1,147 +1,133 @@
-"""Check build failures without compiling the native solver."""
+"""Exercise the real CMake packaging entry point without compiling the solver."""
 
-import runpy
+import os
+from pathlib import Path
+import shutil
 import subprocess
 import sys
-import sysconfig
-from pathlib import Path
-from unittest.mock import patch
 
 import pytest
-from setuptools import Distribution
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
+
+from tools.check_distribution import PACKAGE_FILES
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_build_backend_and_install_layout():
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert project["build-system"]["build-backend"] == "scikit_build_core.build"
+    settings = project["tool"]["scikit-build"]
+    assert settings["cmake"]["version"] == ">=3.25"
+    assert settings["wheel"]["packages"] == ["python/polyfempy", "python/polyfem"]
+    assert settings["build"]["targets"] == ["polyfempy"]
+    assert settings["install"]["components"] == ["python"]
+    assert settings["sdist"]["cmake"] is True
+    defines = settings["cmake"]["define"]
+    assert defines["POLYFEM_PORTABLE_BUILD"] is True
+    for feature in ["SPECTRA", "AMGCL", "UMFPACK", "MPI", "HYPRE"]:
+        assert defines[f"POLYSOLVE_WITH_{feature}"] is False
 
 
 @pytest.fixture
-def build_script():
-    with patch("setuptools.setup"):
-        return runpy.run_path(str(Path(__file__).resolve().parents[1] / "setup.py"))
+def source(tmp_path):
+    source = tmp_path / "source tree"
+    source.mkdir()
+    shutil.copy(ROOT / "CMakeLists.txt", source)
+    (source / "polyfem").mkdir()
+    (source / "polyfem/CMakeLists.txt").touch()
+    for name in PACKAGE_FILES:
+        path = source / "python" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    return source
 
 
-def test_missing_cmake_has_installation_hint(build_script):
-    command = build_script["CMakeBuild"](Distribution())
-    with patch("subprocess.check_output", side_effect=FileNotFoundError):
-        with pytest.raises(RuntimeError, match="CMake 3.25 or later"):
-            command.run()
-
-
-@pytest.mark.parametrize("runtime", ["nanobind.dll", "libnanobind.so", "libnanobind.so.1", "libnanobind.dylib"])
-def test_editable_mapping_includes_shared_runtime(build_script, tmp_path, runtime):
-    from setuptools.command.build_ext import build_ext
-
-    source = tmp_path / "python" / "polyfempy"
-    output = tmp_path / "build" / "polyfempy"
-    source.mkdir(parents=True)
-    (source / runtime).write_bytes(b"runtime")
-    (source / "debug.pdb").write_bytes(b"debug symbols")
-    extension = "polyfempy.pyd"
-    mapping = {str(output / extension): str(source / extension)}
-    command = build_script["CMakeBuild"](Distribution())
-    with patch.object(build_ext, "get_output_mapping", return_value=mapping.copy()):
-        assert command.get_output_mapping() == {
-            **mapping, str(output / runtime): str(source / runtime),
-        }
-
-
-@pytest.mark.parametrize(
-    "system,generator",
-    [("Windows", "Ninja"), ("Linux", "Ninja"), ("Windows", "Visual Studio 17 2022")],
-)
-def test_build_uses_cmake_parallel_options(
-    build_script, monkeypatch, tmp_path, system, generator
-):
-    monkeypatch.setenv("CMAKE_GENERATOR", generator)
-    monkeypatch.setenv("N_THREADS", "2")
-    # Build dependencies are discovered by CMake using the build interpreter.
-    monkeypatch.setitem(sys.modules, "nanobind", None)
-    command = build_script["CMakeBuild"](Distribution())
-    command.build_temp = str(tmp_path / "build")
-    command.build_lib = str(tmp_path / "lib")
-    with (
-        patch("platform.system", return_value=system),
-        patch("subprocess.check_call") as call,
-    ):
-        command.build_extension(build_script["CMakeExtension"]("polyfempy.polyfempy"))
-    configure, build = [entry.args[0] for entry in call.call_args_list]
-    assert ("-A" in configure) == (
-        generator.startswith("Visual Studio") and sys.maxsize > 2**32
+def configure(source, *options, **env):
+    cmake = shutil.which("cmake")
+    if not cmake:
+        pytest.skip("CMake is required to exercise source packaging")
+    environ = os.environ.copy()
+    environ.pop("CMAKE_BUILD_PARALLEL_LEVEL", None)
+    return subprocess.run(
+        [cmake, "-S", str(source), "-B", str(source / "build"), "-DSKBUILD_STATE=sdist",
+         f"-DPython_EXECUTABLE={sys.executable}", *options],
+        env={**environ, **env}, capture_output=True, text=True, timeout=45,
     )
-    visual_studio = system == "Windows" and generator.startswith("Visual Studio")
-    assert build[-3:] == ["--parallel", "1" if visual_studio else "2", "--verbose"]
-    assert "--" not in build
-    assert "-DPOLYFEM_PORTABLE_BUILD=ON" in configure
-    assert f"-DPython_EXECUTABLE={sys.executable}" in configure
-    assert f"-DPython_EXTENSION_MODULE_SUFFIX={sysconfig.get_config_var('EXT_SUFFIX')}" in configure
-    if visual_studio:
-        assert call.call_args.kwargs["env"]["_CL_"].endswith("/MP2")
 
 
-def test_failed_build_is_not_repeated(build_script, tmp_path):
-    command = build_script["CMakeBuild"](Distribution())
-    command.build_temp = str(tmp_path / "build")
-    command.build_lib = str(tmp_path / "lib")
-    with patch(
-        "subprocess.check_call",
-        side_effect=[0, subprocess.CalledProcessError(1, "cmake")],
-    ) as call:
-        with pytest.raises(RuntimeError, match="CMake build failed"):
-            command.build_extension(
-                build_script["CMakeExtension"]("polyfempy.polyfempy")
-            )
-    assert call.call_count == 2
+def test_pregenerated_archive_needs_no_generator_or_native_dependencies(source):
+    result = configure(source, N_THREADS="2")
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_existing_ninja_build_does_not_receive_visual_studio_options(
-    build_script, monkeypatch, tmp_path
-):
-    monkeypatch.delenv("CMAKE_GENERATOR", raising=False)
-    monkeypatch.setenv("N_THREADS", "2")
-    (tmp_path / "CMakeCache.txt").write_text("CMAKE_GENERATOR:INTERNAL=Ninja\n")
-    command = build_script["CMakeBuild"](Distribution())
-    command.build_temp = str(tmp_path)
-    command.build_lib = str(tmp_path / "lib")
-    with (
-        patch("platform.system", return_value="Windows"),
-        patch("subprocess.check_call") as call,
-    ):
-        command.build_extension(build_script["CMakeExtension"]("polyfempy.polyfempy"))
-    configure, build = [entry.args[0] for entry in call.call_args_list]
-    assert "-A" not in configure
-    assert build[-3:] == ["--parallel", "2", "--verbose"]
+def test_conda_prefix_and_build_interpreter_are_preserved(source):
+    prefix = source / "conda env"
+    prefix.mkdir()
+    probe = source / "probe.cmake"
+    probe.write_text("""
+function(check_build_paths)
+    file(TO_CMAKE_PATH "$ENV{CONDA_PREFIX}" prefix)
+    if(NOT prefix IN_LIST CMAKE_PREFIX_PATH)
+        message(FATAL_ERROR "Conda prefix missing from search path")
+    endif()
+    if(NOT Python3_EXECUTABLE STREQUAL Python_EXECUTABLE)
+        message(FATAL_ERROR "Different interpreters selected for Python bindings")
+    endif()
+endfunction()
+cmake_language(DEFER CALL check_build_paths)
+""", encoding="utf-8")
+    result = configure(source, f"-DCMAKE_PROJECT_INCLUDE={probe}", CONDA_PREFIX=str(prefix))
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_missing_generated_sources_fail_before_packaging(build_script, tmp_path):
-    check = build_script["check_package_sources"]
-    with patch.dict(check.__globals__, ROOT=tmp_path):
-        with pytest.raises(RuntimeError, match="tools/generate_polyfem_api.py"):
-            check()
+def test_checkout_cannot_silently_package_stale_files(source):
+    (source / "tools").mkdir()
+    (source / "tools/generate_polyfem_api.py").touch()
+    result = configure(source)
+    assert result.returncode != 0
+    assert "Missing python-from-jse" in result.stderr
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_checkout_runs_generator_once_and_propagates_errors(source, fail):
+    hook = source / "python-from-jse/tools/generate_with_overrides.py"
+    hook.parent.mkdir(parents=True)
+    hook.touch()
+    target = "python/polyfempy/generated_api/generated_class.py"
+    (source / target).unlink()
+    script = source / "tools/generate_polyfem_api.py"
+    script.parent.mkdir()
+    script.write_text(
+        "from pathlib import Path\n"
+        "with open('calls', 'a') as f: f.write('X')\n"
+        f"Path({target!r}).touch()\n"
+        f"raise SystemExit({int(fail)})\n", encoding="utf-8",
+    )
+    result = configure(source)
+    assert (source / "calls").read_text() == "X"
+    assert (result.returncode != 0) == fail, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("name", [
+    "polyfem/CMakeLists.txt", "python/polyfempy/_model_builder.py",
+    "python/polyfempy/generated_api/relationship_store.py",
+    "python/polyfempy/generated_api/handle_methods.py",
+    "python/polyfempy/generated_api/generated_api_manifest.json",
+])
+def test_incomplete_archive_fails_before_compilation(source, name):
+    (source / name).unlink()
+    result = configure(source)
+    assert result.returncode != 0
+    assert "Missing" in result.stderr
 
 
 @pytest.mark.parametrize("workers", ["0", "-1", "many"])
-def test_invalid_worker_count_has_clear_error(
-    build_script, monkeypatch, tmp_path, workers
-):
-    monkeypatch.setenv("N_THREADS", workers)
-    command = build_script["CMakeBuild"](Distribution())
-    command.build_lib = str(tmp_path)
-    with pytest.raises(RuntimeError, match="N_THREADS must be a positive integer"):
-        command.build_extension(build_script["CMakeExtension"]("polyfempy.polyfempy"))
-
-
-def test_package_discovery_preserves_installed_names():
-    root = Path(__file__).resolve().parents[1]
-    with patch("setuptools.setup") as setup:
-        runpy.run_path(str(root / "setup.py"))
-    options = setup.call_args.kwargs
-    packages = options["packages"]
-    assert {"polyfem", "polyfempy", "polyfempy.runtime", "polyfempy.generated_api"} <= set(packages)
-    assert not any(name.startswith("python.") for name in packages)
-    distribution = Distribution({"packages": packages, "package_dir": options["package_dir"]})
-    distribution.script_name = "setup.py"
-    command = distribution.get_command_obj("build_py")
-    command.ensure_finalized()
-    for package in ("polyfem", "polyfempy", "polyfempy.runtime"):
-        assert Path(command.get_package_dir(package)) == Path("python", *package.split("."))
-    assert "polyfempy.generated_api.generator" not in packages
-    shipped_modules = {name for _, name, _ in command.find_all_modules()}
-    assert {"_model_builder", "relationship_store"} <= shipped_modules
-    assert options["ext_modules"][0].name == "polyfempy.polyfempy"
+def test_invalid_worker_count_has_clear_error(source, workers):
+    result = configure(source, N_THREADS=workers)
+    assert result.returncode != 0
+    assert "N_THREADS must be a positive integer" in result.stderr

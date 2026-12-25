@@ -1,6 +1,6 @@
 [build-system]
-requires = ["setuptools>=77", "wheel", "nanobind>=2.0.0", "cmake>=3.25"]
-build-backend = "setuptools.build_meta"
+requires = ["scikit-build-core>=0.12", "nanobind>=2.0.0"]
+build-backend = "scikit_build_core.build"
 
 [project]
 name = "polyfempy"
@@ -32,13 +32,14 @@ visualization = [
 ]
 dev = [
     "pytest>=7.0",
-    "setuptools>=77",
+    "scikit-build-core>=0.12",
+    "tomli>=2; python_version < '3.11'",
     "build>=1",
     "ruff>=0.17.5,<0.18",
 ]
 test = [
     "pytest>=7.0",
-    "setuptools>=77",
+    "tomli>=2; python_version < '3.11'",
 ]
 all = [
     "matplotlib>=3.5",
@@ -54,14 +55,50 @@ Homepage = "https://polyfem.github.io/"
 Source = "https://github.com/polyfem/polyfem-python"
 Issues = "https://github.com/polyfem/polyfem-python/issues"
 
-[tool.setuptools]
-include-package-data = true
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+cmake.version = ">=3.25"
+build-dir = "build/{wheel_tag}"
+build.targets = ["polyfempy"]
+install.components = ["python"]
+wheel.packages = ["python/polyfempy", "python/polyfem"]
+sdist.cmake = true
+# Ship a self-contained source tree, without local build products or generator sources.
+# 0.12 can otherwise prune nested include patterns on Windows.
+sdist.inclusion-mode = "classic"
+sdist.exclude = ["**"]
+sdist.include = [
+    "/pyproject.toml", "/CMakeLists.txt", "/LICENSE", "/README.md", "/INSTALL.md",
+    "/API.md", "/BUILD.md", "/TESTING.md", "/cibuildwheel.toml",
+    "cmake/**/*.cmake", "src/**/*.cpp", "src/**/*.hpp", "src/**/*.h",
+    "conda/recipe/*", "conda/README.md", "tools/check_installed_package.py",
+    "examples/quickstart/*.py", "examples/quickstart/*.obj",
+    "python/polyfem/**/*.py", "python/polyfempy/**/*.py",
+    "python/polyfempy/generated_api/*_manifest.json",
+    "polyfem/CMakeLists.txt", "polyfem/LICENSE", "polyfem/src/**", "polyfem/cmake/**",
+    "polyfem/json-specs/**", "python-from-jse/LICENSE",
+]
 
-[tool.setuptools.package-data]
-"polyfempy.generated_api" = ["*_manifest.json"]
+[tool.scikit-build.cmake.define]
+CMAKE_POLICY_VERSION_MINIMUM = "3.5"
+MSHIO_PYTHON = false
+POLYFEM_WITH_TESTS = false
+POLYFEM_WITH_MISO = false
+POLYFEM_PORTABLE_BUILD = true
+POLYSOLVE_WITH_SPECTRA = false
+POLYSOLVE_WITH_AMGCL = false
+POLYSOLVE_WITH_UMFPACK = false
+POLYSOLVE_WITH_MPI = false
+POLYSOLVE_WITH_HYPRE = false
+
+[[tool.scikit-build.overrides]]
+if.platform-system = "darwin"
+inherit.cmake.define = "append"
+cmake.define.POLYSOLVE_WITH_MKL = false
+cmake.define.POLYSOLVE_WITH_ACCELERATE = true
 
 [tool.pyright]
-include = ["python", "tools", "tests", "setup.py", "python-from-jse/generator", "python-from-jse/tools", "python-from-jse/validators", "python-from-jse/tests", "python-from-jse/examples"]
+include = ["python", "tools", "tests", "python-from-jse/generator", "python-from-jse/tools", "python-from-jse/validators", "python-from-jse/tests", "python-from-jse/examples"]
 exclude = ["python/polyfempy/generated_api", "**/__pycache__", "**/*.egg-info", "**/node_modules", "**/.*"]
 extraPaths = ["python", "examples/classic_example"]
 executionEnvironments = [

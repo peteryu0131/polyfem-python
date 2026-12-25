@@ -12,7 +12,7 @@ build:
   number: 0
   skip: true  # [py<310]
   script_env:
-    - N_THREADS=1
+    - CMAKE_BUILD_PARALLEL_LEVEL=1
     - CPM_SOURCE_CACHE
 
 requirements:
@@ -25,8 +25,7 @@ requirements:
   host:
     - python
     - pip
-    - setuptools >=77
-    - wheel
+    - scikit-build-core >=0.12
     - nanobind >=2
     - numpy >=1.23
   run:

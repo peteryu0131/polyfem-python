@@ -1,5 +1,6 @@
 from pathlib import Path
 import json
+import site
 import subprocess
 import sys
 
@@ -7,18 +8,20 @@ import numpy as np
 import pytest
 
 
-_BACKEND_RUNNER = """
+_BACKEND_PROBE = """
 import hashlib
 import json
 from importlib.machinery import EXTENSION_SUFFIXES
 from pathlib import Path
 import sys
 
-package_dir = Path(sys.argv[1]).resolve()
+_, package_root, site_dirs, expected_json, *args = sys.argv
+package_dir = Path(package_root).resolve()
 expected_package = package_dir / "polyfempy" / "__init__.py"
 if not expected_package.is_file():
     raise RuntimeError(f"Selected package is missing: {expected_package}")
 sys.path.insert(0, str(package_dir))
+sys.path.extend(json.loads(site_dirs))
 import polyfempy as pf
 
 package_path = Path(pf.__file__).resolve()
@@ -37,23 +40,27 @@ with native_path.open("rb") as stream:
     for chunk in iter(lambda: stream.read(1024 * 1024), b""):
         digest.update(chunk)
 info = {"package": str(package_path), "native": str(native_path), "sha256": digest.hexdigest()}
-expected = json.loads(sys.argv[2])
+expected = json.loads(expected_json)
 if expected is not None and info != expected:
     raise RuntimeError(f"Native backend changed between probe and solve: expected {expected}, got {info}")
 print(json.dumps(info), flush=True)
+"""
 
-if len(sys.argv) > 3:
+_CLI = """
+if args:
     from polyfempy.cli import main
-    raise SystemExit(main(sys.argv[3:]))
+    raise SystemExit(main(args))
 """
 
 
-def _run_backend(package_dir, args, *, cwd, expected_backend=None):
-    # -I ignores PYTHONPATH, the working directory, and user site-packages.
+def _run_backend(package_dir, args, *, cwd, expected_backend=None, action=_CLI):
+    # -I ignores PYTHONPATH and the working directory. -S skips editable
+    # install hooks in .pth files. Add dependency directories without running them.
     return subprocess.run(
         [
-            sys.executable, "-I", "-c", _BACKEND_RUNNER,
-            str(Path(package_dir).resolve()), json.dumps(expected_backend), *args,
+            sys.executable, "-I", "-S", "-c", _BACKEND_PROBE + action,
+            str(Path(package_dir).resolve()), json.dumps(site.getsitepackages()),
+            json.dumps(expected_backend), *args,
         ],
         cwd=cwd,
         capture_output=True,

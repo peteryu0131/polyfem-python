@@ -152,26 +152,6 @@ def test_pyproject_declares_console_script():
 
     assert "[project.scripts]" in pyproject
     assert 'polyfempy = "polyfempy.cli:main"' in pyproject
-    assert "cmake>=3.25" in pyproject
-
-
-def test_setup_py_always_passes_conda_prefix_to_cmake():
-    setup_py = (ROOT / "setup.py").read_text(encoding="utf-8")
-
-    conda_prefix_line = next(
-        line for line in setup_py.splitlines() if "CONDA_PREFIX" in line
-    )
-    assert conda_prefix_line.startswith("        conda_prefix = ")
-
-
-def test_setup_py_disables_heavy_optional_polysolve_dependencies():
-    setup_py = (ROOT / "setup.py").read_text(encoding="utf-8")
-
-    assert "-DPOLYSOLVE_WITH_SPECTRA=OFF" in setup_py
-    assert "-DPOLYSOLVE_WITH_AMGCL=OFF" in setup_py
-    assert "-DPOLYSOLVE_WITH_UMFPACK=OFF" in setup_py
-    assert "-DPOLYSOLVE_WITH_MPI=OFF" in setup_py
-    assert "-DPOLYSOLVE_WITH_HYPRE=OFF" in setup_py
 
 
 def test_github_actions_generates_ignored_api_before_tests():
@@ -216,7 +196,7 @@ def test_backend_workflow_checks_main_and_ready_main_pull_requests():
     assert "MAX_THREADS" in workflow
     assert "github.event.inputs.max_threads || '1'" in workflow
     assert "submodules: recursive" in workflow
-    assert "python tools/generate_polyfem_api.py" in workflow
+    assert "scikit-build-core" in workflow
     assert "python -m build --no-isolation" in workflow
     assert "python -m pip install --force-reinstall --no-deps dist/*.whl" in workflow
     assert "python -I -m polyfempy backend-info --require" in workflow

@@ -4,8 +4,8 @@ import contextlib
 import importlib.util
 import io
 import json
-import os
 import shutil
+import site
 import subprocess
 import sys
 import tempfile
@@ -391,9 +391,18 @@ def test_curve_load_extension_from_spec_and_relationships(tmp_path, monkeypatch)
 
     probe = tmp_path / "curve_example.py"
     probe.write_text("""
+from pathlib import Path
+import sys
 from typing import get_type_hints
 
+package = Path(sys.argv[1]).resolve()
+sys.path.insert(0, str(package))
+sys.path.extend(sys.argv[2:])
 import polyfem
+import polyfempy
+
+assert Path(polyfem.__file__).resolve().is_relative_to(package)
+assert Path(polyfempy.__file__).resolve().is_relative_to(package)
 
 mesh = "polyfem-data/contact/meshes/3D/simple/cube.msh"
 a, b, c = [-0.5, -0.5, -0.5], [0.5, -0.5, -0.5], [0.5, -0.5, 0.5]
@@ -415,7 +424,11 @@ assert cfg["geometry"][0]["curve_selection"] == segments
 assert cfg["boundary_conditions"]["curve_loads"] == loads
 assert cfg == manual.as_dict()
 """, encoding="utf-8")
-    subprocess.run([sys.executable, str(probe)], cwd=ROOT, env={**os.environ, "PYTHONPATH": str(package)}, check=True)
+    # Load the generated test package without running editable install hooks.
+    subprocess.run(
+        [sys.executable, "-I", "-S", str(probe), str(package), *site.getsitepackages()],
+        cwd=ROOT, check=True,
+    )
 
 
 if __name__ == "__main__":

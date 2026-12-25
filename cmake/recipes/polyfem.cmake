@@ -25,6 +25,8 @@ function(polyfempy_add_backend)
     # The parent supplies extension linking instead of embedding an interpreter.
     # Keep this override local so the user's cached option remains unchanged.
     set(POLYFEM_WITH_PYTHON OFF)
+    # MshIO otherwise forces its own Python extension and static nanobind.
+    set(SKBUILD OFF)
     add_subdirectory("${POLYFEMPY_POLYFEM_ROOT}" "${CMAKE_BINARY_DIR}/polyfem")
 endfunction()
 

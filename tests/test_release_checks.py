@@ -42,12 +42,15 @@ def source_files():
 def test_source_archive_requires_quickstart_mesh_and_builder():
     names = source_files()
     check_files(names, wheel=False)
-    for name in ["examples/quickstart/beam.obj", "python/polyfempy/_model_builder.py"]:
+    for name in ["examples/quickstart/beam.obj", "python/polyfempy/_model_builder.py", "cmake/recipes/polyfem.cmake"]:
         with pytest.raises(ValueError, match="Missing distribution files"):
             check_files(names - {name}, wheel=False)
 
 
-@pytest.mark.parametrize("path", ["tests/test_cli.py", "build/native.obj", "polyfempy/__pycache__/a.pyc"])
+@pytest.mark.parametrize("path", [
+    "tests/test_cli.py", "build/native.obj", "polyfempy/__pycache__/a.pyc",
+    "setup.py", "MANIFEST.in", "python/polyfempy/old.pyd", "python/polyfempy/nanobind.dll",
+])
 def test_source_archive_rejects_development_files(path):
     with pytest.raises(ValueError, match="distribution"):
         check_files(source_files() | {path}, wheel=False)
@@ -57,7 +60,19 @@ def test_wheel_must_include_native_extension():
     names = PACKAGE_FILES | {"polyfem/__init__.py", "polyfempy-0.8.dist-info/licenses/LICENSE"}
     with pytest.raises(ValueError, match="native"):
         check_files(names, wheel=True)
-    check_files(names | {"polyfempy/polyfempy.cp311-win_amd64.pyd"}, wheel=True)
+    with pytest.raises(ValueError, match="nanobind"):
+        check_files(names | {"polyfempy/polyfempy.cp311-win_amd64.pyd"}, wheel=True)
+
+
+@pytest.mark.parametrize("runtime", [
+    "polyfempy/nanobind.dll", "polyfempy/libnanobind.so", "polyfempy/libnanobind.so.1",
+    "polyfempy/libnanobind.dylib", "polyfempy.libs/libnanobind-abc123.so.1",
+])
+def test_wheel_includes_shared_runtime(runtime):
+    check_files(PACKAGE_FILES | {
+        "polyfem/__init__.py", "polyfempy-0.8.dist-info/licenses/LICENSE",
+        "polyfempy/polyfempy.cp311-win_amd64.pyd", runtime,
+    }, wheel=True)
 
 
 @pytest.mark.parametrize("path, ignored", [

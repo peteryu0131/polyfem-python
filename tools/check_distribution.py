@@ -24,8 +24,9 @@ PACKAGE_FILES = {
     "polyfempy/generated_api/generated_api_manifest.json",
 }
 SOURCE_FILES = {
-    "pyproject.toml", "setup.py", "CMakeLists.txt", "LICENSE", "README.md", "INSTALL.md", "API.md",
-    "src/binding.cpp", "polyfem/CMakeLists.txt", "polyfem/LICENSE",
+    "pyproject.toml", "CMakeLists.txt", "LICENSE", "README.md", "INSTALL.md", "API.md",
+    "cmake/recipes/polyfem.cmake", "cmake/recipes/nanobind.cmake", "cmake/recipes/libigl.cmake",
+    "src/binding.cpp", "src/mesh/mesh.cpp", "src/state/state.cpp", "polyfem/CMakeLists.txt", "polyfem/LICENSE",
     "polyfem/json-specs/input-spec.json", "python-from-jse/LICENSE",
     "python/polyfem/__init__.py", "tools/check_installed_package.py",
     "examples/quickstart/beam.py", "examples/quickstart/beam.obj",
@@ -40,6 +41,8 @@ def check_files(names: set[str], *, wheel: bool) -> None:
             raise ValueError(f"Unsafe archive path: {name}")
         if set(path.parts) & {"__pycache__", ".git", ".pytest_cache", ".ruff_cache"}:
             raise ValueError(f"Cache or repository file in distribution: {name}")
+        if not wheel and (name in {"setup.py", "MANIFEST.in"} or path.suffix in {".pyd", ".dll", ".dylib", ".so"}):
+            raise ValueError(f"Obsolete build file or native binary in source distribution: {name}")
         if path.parts[0] in {"tests", "build", "dist", "results"}:
             raise ValueError(f"Development or output file in distribution: {name}")
     package_files = PACKAGE_FILES if wheel else {f"python/{name}" for name in PACKAGE_FILES}
@@ -51,6 +54,13 @@ def check_files(names: set[str], *, wheel: bool) -> None:
     if wheel:
         if not any(n.startswith("polyfempy/polyfempy") and n.endswith((".so", ".pyd")) for n in names):
             raise ValueError("Wheel has no native polyfempy extension.")
+        # Wheel repair may move the shared runtime or append a hash to its name.
+        if not any(
+            PurePosixPath(n).name.startswith(("nanobind", "libnanobind"))
+            and (n.endswith((".dll", ".dylib", ".so")) or ".so." in n)
+            for n in names
+        ):
+            raise ValueError("Wheel has no shared nanobind runtime.")
         if not any(".dist-info/licenses/" in n and n.endswith("LICENSE") for n in names):
             raise ValueError("Wheel has no license files.")
 

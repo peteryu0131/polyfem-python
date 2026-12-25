@@ -13,7 +13,67 @@ else()
     set(POLYFEMPY_DATA_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/polyfem-data")
 endif()
 
-project(polyfempy)
+# Source archives ship the generated API and do not need a C++ toolchain.
+if(SKBUILD_STATE STREQUAL "sdist")
+    project(polyfempy LANGUAGES NONE)
+else()
+    project(polyfempy)
+endif()
+if(DEFINED ENV{CONDA_PREFIX})
+    file(TO_CMAKE_PATH "$ENV{CONDA_PREFIX}" conda_prefix)
+    list(PREPEND CMAKE_PREFIX_PATH "${conda_prefix}")
+endif()
+# pybind11 selects Python as soon as it sees the interpreter. Make the matching
+# module headers available before configuring the backend's Python expressions.
+if(SKBUILD_STATE STREQUAL "sdist")
+    find_package(Python 3.10 COMPONENTS Interpreter REQUIRED)
+else()
+    find_package(Python 3.10 COMPONENTS Interpreter Development.Module REQUIRED)
+endif()
+set(Python3_EXECUTABLE "${Python_EXECUTABLE}")
+
+# Keep the old worker limit for local builds unless CMake already has a limit.
+if(NOT DEFINED ENV{CMAKE_BUILD_PARALLEL_LEVEL})
+    set(workers 2)
+    if(DEFINED ENV{N_THREADS})
+        set(workers "$ENV{N_THREADS}")
+        if(NOT workers MATCHES "^[1-9][0-9]*$")
+            message(FATAL_ERROR "N_THREADS must be a positive integer")
+        endif()
+    endif()
+    if(CMAKE_GENERATOR MATCHES "Ninja")
+        set_property(GLOBAL APPEND PROPERTY JOB_POOLS "polyfempy_build=${workers}")
+        set(CMAKE_JOB_POOL_COMPILE polyfempy_build)
+        set(CMAKE_JOB_POOL_LINK polyfempy_build)
+    elseif(CMAKE_GENERATOR MATCHES "Visual Studio")
+        add_compile_options("/MP${workers}")
+    endif()
+endif()
+
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/polyfem/CMakeLists.txt")
+    message(FATAL_ERROR "Missing PolyFEM sources. Run git submodule update --init --recursive")
+endif()
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_polyfem_api.py")
+    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/python-from-jse/tools/generate_with_overrides.py")
+        message(FATAL_ERROR "Missing python-from-jse. Run git submodule update --init --recursive")
+    endif()
+    execute_process(
+        COMMAND "${Python_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_polyfem_api.py"
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        COMMAND_ERROR_IS_FATAL ANY)
+endif()
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/python/polyfempy/_model_builder.py")
+    message(FATAL_ERROR "Missing python/polyfempy/_model_builder.py")
+endif()
+foreach(name IN ITEMS __init__.py generated_class.py generated_api.py relationship_store.py handle_methods.py
+                      builder_api_manifest.json class_tree_manifest.json generated_api_manifest.json)
+    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/python/polyfempy/generated_api/${name}")
+        message(FATAL_ERROR "Missing generated API file ${name}. Initialize python-from-jse and regenerate the API.")
+    endif()
+endforeach()
+if(SKBUILD_STATE STREQUAL "sdist")
+    return()
+endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -73,11 +133,8 @@ if(TARGET jse_embed_spec_tool)
         RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_BINARY_DIR}/tools/Release")
 endif()
 
-    # Use a shared nanobind runtime alongside the extension.
-    set(NB_STATIC_LIB OFF CACHE BOOL "Disable nanobind static library" FORCE)
-    
-    message(STATUS "Using nanobind for Python bindings")
-    include(nanobind)
+set(NB_STATIC_LIB OFF CACHE BOOL "Disable nanobind static library" FORCE)
+include(nanobind)
 
 # Mesh data is only needed for examples and numerical tests.
 if(INPUT_POLYFEMPY_DATA_ROOT)
@@ -107,17 +164,13 @@ endif()
 target_include_directories(polyfempy PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(polyfempy PRIVATE polyfem::polyfem)
 
-# Ensure the produced module has the correct Python extension suffix.
-# Prefer FindPython's canonical variable `Python_EXTENSION_MODULE_SUFFIX`.
-# Example on Windows: `.cp311-win_amd64.pyd`
-if(DEFINED Python_EXTENSION_MODULE_SUFFIX AND NOT "${Python_EXTENSION_MODULE_SUFFIX}" STREQUAL "")
-    set_target_properties(polyfempy PROPERTIES PREFIX "" SUFFIX "${Python_EXTENSION_MODULE_SUFFIX}")
-elseif(DEFINED Python_EXTENSION_SUFFIX AND NOT "${Python_EXTENSION_SUFFIX}" STREQUAL "")
-    # Backwards/alt name in some CMake setups.
-    set_target_properties(polyfempy PROPERTIES PREFIX "" SUFFIX "${Python_EXTENSION_SUFFIX}")
-elseif(WIN32)
-    # Last resort: ensure it is importable as a Python extension on Windows.
-    set_target_properties(polyfempy PROPERTIES PREFIX "" SUFFIX ".pyd")
-else()
-    message(WARNING "Python extension module suffix not defined; leaving default target suffix.")
+# nanobind supplies the ABI suffix. Keep its shared runtime next to the extension.
+if(APPLE)
+    set_target_properties(polyfempy PROPERTIES INSTALL_RPATH "@loader_path")
+elseif(UNIX)
+    set_target_properties(polyfempy PROPERTIES INSTALL_RPATH "$ORIGIN")
 endif()
+
+install(TARGETS polyfempy nanobind
+        LIBRARY DESTINATION polyfempy COMPONENT python
+        RUNTIME DESTINATION polyfempy COMPONENT python)
